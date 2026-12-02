@@ -1255,7 +1255,7 @@ def _build_impl(c, log, t0, site_json_path, setup_json_path, report_path, replac
     # M10 LoD2: roof surfaces the Roof tool cannot take (near-vertical / non-planar) -> Surface Morphs
     M = [(o, mi) for o in B + P for mi in bp.lod2_morph_items(o, dz)]
     if M:
-        items = [dict(mi["item"], layerIndex=lidx["buildings"]) for _o, mi in M]
+        items = [dict(mi["item"], layerIndex=lidx["buildings"], floorIndex=0) for _o, mi in M]
         expected["building_morphs"] = len(M)
         g, e = run_batches(c, log, "CreateMorphs", "morphsData", items, "LoD2 roof morph")
         finish("building_morphs", g, [o["osm_id"] for o, _mi in M], e, move_layer=lidx["buildings"],
@@ -1681,8 +1681,10 @@ def verify(c, log, site, created, expected, report, pid, lidx, dz, tol=0.05, exp
     all_tagged = [g for ty in OSM_ELEMENT_TYPES for g in tagged_by_type[ty]]
     det_map = {}
     for part in chunks(all_tagged, READ_CHUNK):
-        for d in c.tapir("GetDetailsOfElements", {"elements": [eid(g) for g in part]})["detailsOfElements"]:
-            det_map[d["elementId"]["guid"]] = d
+        details = c.tapir("GetDetailsOfElements", {"elements": [eid(g) for g in part]})["detailsOfElements"]
+        for g, d in zip(part, details):
+            if "error" not in d:
+                det_map[(d.get("elementId") or {}).get("guid") or g] = d
     for ty in OSM_ELEMENT_TYPES:
         tagged = tagged_by_type[ty]
         det = [det_map[g] for g in tagged if g in det_map]
