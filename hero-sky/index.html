@@ -39,9 +39,11 @@
       dome. That gives crisp, scalloped billows that overlap cleanly. Light
       is still volumetric: optical depth toward the sun with a multiple
       scattering approximation. Deep gaps fill with glowing haze, never black.
-   4. RESOLVE is temporal anti-aliasing, PRESENT adds brushwork and grain.
+   4. RESOLVE is temporal anti-aliasing. PRESENT is a 2D finishing layer:
+      sharp upscale, adaptive sharpen, warm contour lines, grain.
+   5. Moving the mouse stirs a light breeze that leans nearby billows.
 
-   Usage: EmberSky.mount(containerEl, { seed, speed, quality, fps, paint, detail })
+   Usage: EmberSky.mount(containerEl, { seed, speed, quality, fps, crisp, paint, detail, nudge })
    ====================================================================== */
 
 const BOX_MIN = [-1.75, -.72, -.5], BOX_MAX = [1.75, .62, .5];
@@ -121,6 +123,7 @@ precision highp sampler3D;
 uniform sampler3D uEnv, uNoise;
 uniform vec2 uRes, uJit;
 uniform float uTime, uZoom, uDetail;
+uniform vec4 uBreeze;        // xy cursor in cloud space, zw how far the air there is leaning
 uniform vec3 uSun, uMin, uMax;
 out vec4 o;
 ${COMMON}
@@ -222,6 +225,9 @@ float sunlight(vec3 p, vec3 L){
 void main(){
   vec2 p = (gl_FragCoord.xy + uJit - .5*uRes) / uRes.y;
   vec2 q = p / uZoom + vec2(0., (1. - uZoom) * .42);
+  // cursor breeze: billows near the pointer lean with it, fading out smoothly
+  vec2 bd = q - uBreeze.xy;
+  q -= uBreeze.zw * exp(-dot(bd,bd) / .075);
   float px = 1. / (uRes.y * uZoom);
   vec3 sky = skyCol(p);
 
@@ -238,7 +244,7 @@ void main(){
   // soft skin: rays that just graze the cloud pick up a thin translucent edge
   float skin = px*1.4 + .0016;
   float A = hit ? 1. : 1. - smoothstep(0., skin, near);
-  if(A <= 0.){ o = vec4(sky, 1.); return; }
+  if(A <= 0.){ o = vec4(sky, 0.); return; }
 
   vec3 P = vec3(q, uMin.z + (hit ? t : tNear));
   vec3 n  = normalAt(P, max(px*.9, .0011), 4);
@@ -287,7 +293,7 @@ void main(){
   cc = mix(cc, vec3(.84,.37,.14), clamp(lowH, 0., .7));
   cc *= mix(vec3(1.), vec3(.86,.66,.58), smoothstep(-.30, -.58, q.y));   // ember settles at the bottom
 
-  o = vec4(mix(sky, cc, A), 1.);
+  o = vec4(mix(sky, cc, A), A * (1. - .8*mist) * (1. - .7*clamp(lowH, 0., 1.)));
 }`;
 
 /* ---------- temporal anti-aliasing with neighbourhood clamp ---------- */
@@ -297,37 +303,74 @@ uniform sampler2D uCur, uHist; uniform float uBlend;
 out vec4 o;
 void main(){
   ivec2 c = ivec2(gl_FragCoord.xy), m = textureSize(uCur,0) - 1;
-  vec3 cur = texelFetch(uCur, c, 0).rgb, lo = cur, hi = cur;
+  vec4 cur = texelFetch(uCur, c, 0), lo = cur, hi = cur;
   for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
-    vec3 s = texelFetch(uCur, clamp(c + ivec2(x,y), ivec2(0), m), 0).rgb;
+    vec4 s = texelFetch(uCur, clamp(c + ivec2(x,y), ivec2(0), m), 0);
     lo = min(lo, s); hi = max(hi, s);
   }
-  o = vec4(mix(clamp(texelFetch(uHist, c, 0).rgb, lo, hi), cur, uBlend), 1.);
+  o = mix(clamp(texelFetch(uHist, c, 0), lo, hi), cur, uBlend);
 }`;
 
-/* ---------- present: brushwork (Kuwahara), sharpen, grain ---------- */
+/* ---------- present: the 2D finishing layer ----------
+   sharp upscale -> contrast-adaptive sharpen -> warm contour lines -> grain.
+   Alpha carries "how crisp should this be": 1 on sunlit billows, low in mist and sky. */
 const PRESENT_FS = `#version 300 es
 precision highp float;
-uniform sampler2D uImg; uniform vec2 uSrc, uDst; uniform float uPaint;
+uniform sampler2D uImg; uniform vec2 uSrc, uDst; uniform float uPaint, uCrisp;
 out vec4 o;
 ${COMMON}
+float lum(vec3 c){ return dot(c, vec3(.30,.55,.15)); }
+/* Catmull-Rom upscale in 5 taps: keeps edges that plain stretching would blur */
+vec4 sharpTex(vec2 uv){
+  vec2 p = uv*uSrc, c = floor(p - .5) + .5, f = p - c;
+  vec2 w0 = f*(-.5 + f*(1. - .5*f)), w1 = 1. + f*f*(-2.5 + 1.5*f), w2 = f*(.5 + f*(2. - 1.5*f)), w3 = f*f*(-.5 + .5*f);
+  vec2 w12 = w1 + w2, t0 = (c - 1.)/uSrc, t3 = (c + 2.)/uSrc, t12 = (c + w2/w12)/uSrc;
+  vec4 r = texture(uImg, vec2(t12.x, t0.y))*w12.x*w0.y + texture(uImg, vec2(t0.x, t12.y))*w0.x*w12.y
+         + texture(uImg, t12)*w12.x*w12.y + texture(uImg, vec2(t3.x, t12.y))*w3.x*w12.y
+         + texture(uImg, vec2(t12.x, t3.y))*w12.x*w3.y;
+  return r / (w12.x*w0.y + w0.x*w12.y + w12.x*w12.y + w3.x*w12.y + w12.x*w3.y);
+}
 void main(){
   vec2 uv = gl_FragCoord.xy / uDst, ts = 1. / uSrc;
-  vec3 base = texture(uImg, uv).rgb, best = base; float bestV = 1e9;
-  for(int s=0;s<4;s++){
-    vec2 dir = vec2(s&1, s>>1) * 2. - 1.;
-    vec3 m = vec3(0), m2 = vec3(0);
-    for(int j=0;j<3;j++) for(int i=0;i<3;i++){
-      vec3 c = texture(uImg, uv + dir * vec2(i,j) * ts).rgb;
-      m += c; m2 += c*c;
+  vec4 mid = sharpTex(uv);
+  vec3 col = mid.rgb;
+  float k = uCrisp * clamp(mid.a, 0., 1.);
+
+  // contrast-adaptive sharpen: strong on soft texture, gentle on hard edges, so no halos
+  vec3 n = texture(uImg, uv + ts*vec2(0,1)).rgb, s = texture(uImg, uv - ts*vec2(0,1)).rgb;
+  vec3 e = texture(uImg, uv + ts*vec2(1,0)).rgb, w = texture(uImg, uv - ts*vec2(1,0)).rgb;
+  vec3 lo = min(col, min(min(n,s), min(e,w))), hi = max(col, max(max(n,s), max(e,w)));
+  vec3 amt = sqrt(clamp(min(lo, 1.02 - hi) / max(hi, .001), 0., 1.));
+  vec3 ws = -amt * .19 * clamp(k + .15*uCrisp, 0., 1.05);
+  vec3 sh = (col + ws*(n + s + e + w)) / (1. + 4.*ws);
+  vec3 pad = (hi - lo) * .18;
+  col = clamp(sh, lo - pad, hi + pad);
+
+  // contour lines: a crease is darker than the ring around it. Ink it in warm ember.
+  if(k > .01){
+    float ring = 0., rad = clamp(max(uSrc.x, uSrc.y) / 500., 1.3, 3.2);   // same line weight at any size
+    for(int i=0;i<8;i++){
+      float a = float(i)*.7854 + .39;
+      ring += lum(texture(uImg, uv + ts*vec2(cos(a), sin(a))*rad).rgb);
     }
-    m /= 9.; m2 = m2/9. - m*m;
-    float v = m2.r + m2.g + m2.b;
-    if(v < bestV){ bestV = v; best = m; }
+    float line = ring*.125 - lum((n + s + e + w)*.125 + mid.rgb*.5);
+    float ink = smoothstep(.010, .070, line) * k;
+    col *= mix(vec3(1.), vec3(.93,.79,.62), ink*.85);
+    col += vec3(1.,.93,.78) * smoothstep(.006, .06, -line) * k * .055;   // and lift the crest beside it
   }
-  vec3 blur = .25*(texture(uImg, uv+ts*vec2(1,0)).rgb + texture(uImg, uv-ts*vec2(1,0)).rgb
-                 + texture(uImg, uv+ts*vec2(0,1)).rgb + texture(uImg, uv-ts*vec2(0,1)).rgb);
-  vec3 col = mix(base + (base - blur)*.45, best, uPaint);
+
+  if(uPaint > .01){       // optional oil-paint (Kuwahara) smoothing
+    vec3 best = col; float bestV = 1e9;
+    for(int q=0;q<4;q++){
+      vec2 dir = vec2(q&1, q>>1) * 2. - 1.;
+      vec3 m = vec3(0), m2 = vec3(0);
+      for(int j=0;j<3;j++) for(int i=0;i<3;i++){ vec3 c = texture(uImg, uv + dir*vec2(i,j)*ts).rgb; m += c; m2 += c*c; }
+      m /= 9.; m2 = m2/9. - m*m;
+      float v = m2.r + m2.g + m2.b;
+      if(v < bestV){ bestV = v; best = m; }
+    }
+    col = mix(col, best, uPaint);
+  }
   col *= 1. + (hash12(floor(gl_FragCoord.xy*.7)) - .5) * .025;
   col += (hash12(gl_FragCoord.xy + 1.7) - .5) / 255.;
   o = vec4(col, 1.);
@@ -376,7 +419,7 @@ function compose(seed){
 
 const EmberSky = {
   mount(host, opts = {}) {
-    const o = Object.assign({ seed: 7, speed: 1, quality: 1, fps: 30, paint: .35, detail: 1, still: false, startTime: 0 }, opts);
+    const o = Object.assign({ seed: 7, speed: 1, quality: 1, fps: 30, paint: 0, crisp: .5, detail: 1, nudge: 1, still: false, startTime: 0 }, opts);
     const canvas = host.querySelector('canvas') || host.appendChild(document.createElement('canvas'));
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) return null; // the CSS gradient on the host remains as the fallback
@@ -462,6 +505,33 @@ const EmberSky = {
     let running = true, onScreen = true, last = 0, acc = 0, n = 0;
     const t0 = performance.now();
 
+    const zoomFor = (aspect) => Math.min(1, Math.max(.68, aspect / 1.45));
+
+    /* Cursor breeze. The pointer's speed pushes the air; the push eases in,
+       then drifts back slowly with no bounce. Mouse and pen only, so touch
+       scrolling never disturbs the sky. */
+    const br = { x: 0, y: 0, px: 0, py: 0, tx: 0, ty: 0, vx: 0, vy: 0, seen: false };
+    const onMove = (e) => {
+      if (e.pointerType === 'touch') return;
+      const b = host.getBoundingClientRect(), z = zoomFor(b.width / b.height);
+      const x = (e.clientX - b.left - b.width/2) / b.height / z;
+      const y = (b.height/2 - e.clientY + b.top) / b.height / z + (1 - z) * .42;
+      if (!br.seen) { br.seen = true; br.x = br.tx = x; br.y = br.ty = y; return; }
+      br.vx += x - br.tx; br.vy += y - br.ty;      // distance travelled since the last frame
+      br.tx = x; br.ty = y;
+    };
+    const blow = (dt) => {
+      dt = Math.min(dt, .1);
+      const MAX = .026;                            // about 2.6% of the hero's height at most
+      let wx = br.vx / dt * .035, wy = br.vy / dt * .035; br.vx = br.vy = 0;
+      const l = Math.hypot(wx, wy), s = l > 0 ? MAX * Math.tanh(l / MAX) / l : 0;
+      wx *= s; wy *= s;
+      const rate = Math.hypot(wx, wy) > Math.hypot(br.px, br.py) ? 3.5 : .9;   // quick to lean, slow to settle
+      const a = 1 - Math.exp(-dt * rate), f = 1 - Math.exp(-dt * 4);
+      br.px += (wx - br.px) * a; br.py += (wy - br.py) * a;
+      br.x += (br.tx - br.x) * f; br.y += (br.ty - br.y) * f;
+    };
+
     function frame(ms) {
       const t = 40 + (reduced ? 0 : ms * .001 * o.speed);
       const aspect = canvas.width / canvas.height;
@@ -472,7 +542,8 @@ const EmberSky = {
       const j = frameNo % 8 + 1;
       gl.uniform2f(u.uJit, halton(j, 2) - .5, halton(j, 3) - .5);
       gl.uniform1f(u.uTime, t);
-      gl.uniform1f(u.uZoom, Math.min(1, Math.max(.68, aspect / 1.45)));
+      gl.uniform1f(u.uZoom, zoomFor(aspect));
+      gl.uniform4f(u.uBreeze, br.x, br.y, br.px * o.nudge, br.py * o.nudge);
       gl.uniform1f(u.uDetail, o.detail);
       gl.uniform3f(u.uSun, -.66 + .03*Math.sin(t*.03), .58, -.48);
       gl.uniform3fv(u.uMin, BOX_MIN); gl.uniform3fv(u.uMax, BOX_MAX);
@@ -486,7 +557,7 @@ const EmberSky = {
       gl.viewport(0, 0, canvas.width, canvas.height);
       bind(0, gl.TEXTURE_2D, tgt[1], u.uImg);
       gl.uniform2f(u.uSrc, W, H); gl.uniform2f(u.uDst, canvas.width, canvas.height);
-      gl.uniform1f(u.uPaint, o.paint); draw();
+      gl.uniform1f(u.uPaint, o.paint); gl.uniform1f(u.uCrisp, o.crisp); draw();
       [tgt[1], tgt[2]] = [tgt[2], tgt[1]]; frameNo++;
     }
 
@@ -501,6 +572,7 @@ const EmberSky = {
         const avg = acc / n, goal = 1000 / o.fps; n = 0; acc = 0;
         if (avg > goal * 1.25 && scale > .4) { scale = Math.max(.4, scale * Math.max(.6, Math.sqrt(goal / avg))); resize(); }
       }
+      blow(dt / 1000);
       frame(now - t0);
     }
     const settle = (ms) => { for (let i = 0; i < 8; i++) frame(ms); };
@@ -510,14 +582,15 @@ const EmberSky = {
     const refresh = () => still ? settle(now()) : frame(now());
     const ro = new ResizeObserver(() => { resize(); refresh(); }); ro.observe(host);
     const io = new IntersectionObserver(e => { onScreen = e[0].isIntersecting; }); io.observe(host);
-    if (!still) requestAnimationFrame(loop);
+    if (!still) { addEventListener('pointermove', onMove, { passive: true }); requestAnimationFrame(loop); }
 
     return {
       set(k, val) { o[k] = val; if (k === 'seed') bake(val); if (k === 'quality') { scale = val; resize(); } frameNo = 0; refresh(); },
       get options() { return { ...o }; },
       get resolution() { return [W, H]; },
+      get breeze() { return [br.x, br.y, br.px, br.py]; },
       renderAt(seconds) { frameNo = 0; settle(seconds * 1000 / o.speed); },
-      destroy() { running = false; io.disconnect(); ro.disconnect(); }
+      destroy() { running = false; io.disconnect(); ro.disconnect(); removeEventListener('pointermove', onMove); }
     };
   }
 };
@@ -537,7 +610,7 @@ window.sky = sky;
 function devPanel() {
   const el = document.getElementById('dev');
   if (location.hash !== '#dev' || !sky) { el.hidden = true; return; }
-  const ctl = [['speed', 0, 6, .1], ['paint', 0, 1, .05], ['detail', 0, 1.6, .05], ['quality', .4, 1, .05]];
+  const ctl = [['speed', 0, 6, .1], ['crisp', 0, 1.6, .05], ['paint', 0, 1, .05], ['nudge', 0, 3, .1], ['detail', 0, 1.6, .05], ['quality', .4, 1, .05]];
   el.innerHTML = ctl.map(([k, a, b, s]) =>
     `<label for="d-${k}">${k}<input id="d-${k}" type="range" min="${a}" max="${b}" step="${s}" value="${sky.options[k]}"><span>${sky.options[k]}</span></label>`).join('')
     + `<button id="d-seed" type="button">New composition (seed ${sky.options.seed})</button>`;
