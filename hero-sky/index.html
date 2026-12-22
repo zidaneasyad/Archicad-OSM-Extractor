@@ -41,7 +41,7 @@
       scattering approximation. Deep gaps fill with glowing haze, never black.
    4. RESOLVE is temporal anti-aliasing, PRESENT adds brushwork and grain.
    5. WAKE: the cursor is a small bird flying through the cloud. It cuts a
-      channel in the actual surface, knocks a few loose puffs off, and the gap closes.
+      channel in the actual surface, tears off soft shreds of vapour along its path, and the gap closes.
 
    Usage: EmberSky.mount(containerEl, { seed, speed, quality, fps, paint, detail, wake })
    ====================================================================== */
@@ -125,7 +125,8 @@ uniform vec2 uRes, uJit;
 uniform float uTime, uZoom, uDetail;
 uniform vec3 uSun, uMin, uMax;
 uniform sampler2D uWake; uniform float uWakeAmt;
-uniform vec4 uPuff[10], uPuffDir[10]; uniform int uPuffs;     // loose puffs knocked off by the cursor: xyz, radius
+uniform sampler2D uVapor; uniform float uVaporAmt;     // soft shreds torn off by the cursor
+
 out vec4 o;
 ${COMMON}
 const mat3 R1 = mat3(.80,.36,-.48, -.60,.48,-.64, 0.,.80,.60);
@@ -147,7 +148,7 @@ vec2  gWake;     // cut and torn rim left by the cursor
 bool  gTouched = false;   // did the bird pass near this pixel? Everywhere else is left exactly alone
 
 /* envelope pushed out by nested domes: lobes on lobes on lobes */
-float mapCloud(vec3 p, int oct){
+float map(vec3 p, int oct){
   float e = env(p);
   float reach = gTouched ? .012 : 0.;
   if(e > .090 + reach) return e - .072 - reach;                            // farther out than any billow can reach
@@ -195,31 +196,6 @@ float mapCloud(vec3 p, int oct){
   return d;
 }
 
-bool gWisp = false;      // did a loose puff, not the cloud, win the last map() call?
-bool gNear = false;      // is any loose puff close to this pixel?
-float map(vec3 p, int oct){
-  float d = mapCloud(p, oct);
-  gWisp = false;
-  if(!gNear) return d;
-  float a = 1e3;
-  for(int i=0;i<uPuffs;i++){
-    vec4 b = uPuff[i], g = uPuffDir[i];                              // g: heading, and how stretched
-    vec3 v = p - b.xyz; float al = dot(v, g.xyz) / (b.w*g.w);        // -1 at the tail, 1 at the nose
-    v -= g.xyz * dot(v, g.xyz) * (1. - 1./g.w);
-    v.xy += vec2(-g.y, g.x) * b.w * al*al * (fract(float(i)*.618 + b.z*7.) - .5) * 1.1;   // a slight bend, each its own way
-    float s = length(v) - b.w * mix(.22, 1., smoothstep(-1.05, .30, al));   // full nose, thin trailing tail
-    if(s < b.w*1.3){                                                     // each puff is a tiny cauliflower too
-      vec3 w = v / b.w + g.xyz*al*g.w*.45;                           // lobes stretch along the flight too
-      s -= b.w*(1. - smoothstep(.3, 1.3, s/b.w))
-         * (.95*(texture(uNoise, w*.115 + float(i)*.37).r - .55) + .38*(texture(uNoise, w.yzx*.27 + float(i)*.21).r - .5));
-    }
-    a = min(a, s);
-  }
-  gWisp = a < d;
-  float h = max(.016 - abs(d - a), 0.) / .016;                       // still sticky where it left the cloud
-  return min(d, a) - h*h*.0040;
-}
-
 vec3 normalAt(vec3 p, float h, int oct){
   vec2 k = vec2(1.,-1.);
   return normalize(k.xyy*map(p + k.xyy*h, oct) + k.yyx*map(p + k.yyx*h, oct)
@@ -265,7 +241,7 @@ float sunlight(vec3 p, vec3 L){
   return .50*exp(-od*34.) + .30*exp(-od*9.) + .20*exp(-od*2.4);
 }
 
-void main(){
+void paintCloud(){
   vec2 p = (gl_FragCoord.xy + uJit - .5*uRes) / uRes.y;
   vec2 q = p / uZoom + vec2(0., (1. - uZoom) * .42);
   float px = 1. / (uRes.y * uZoom);
@@ -273,24 +249,23 @@ void main(){
 
   vec3 L = normalize(uSun), rd = vec3(0.,0.,1.);
   float t = 0., tMax = uMax.z - uMin.z, near = 1e3, tNear = 0.;
-  bool hit = false, nearWisp = false;
-  for(int i=0;i<uPuffs;i++) if(length(q - uPuff[i].xy) < uPuff[i].w*1.5*uPuffDir[i].w + .02) gNear = true;
+  bool hit = false;
   if(uWakeAmt > 0.){
     vec2 wuv = (q - uMin.xy)/(uMax.xy - uMin.xy), r = .045/(uMax.xy - uMin.xy); float m = 0.;
     for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec4 w = texture(uWake, wuv + r*vec2(i,j)); m = max(m, max(w.g, w.a)); }
     gTouched = m > .004;
   }
   float slope = gTouched ? .40 : .72;   // walls of the cut are steep
-  if(gNear) slope = min(slope, .42);
-  for(int i=0;i<(gTouched || gNear ? 130 : 110);i++){
+
+  for(int i=0;i<(gTouched ? 130 : 110);i++){
     float d = map(vec3(q, uMin.z + t), 4);
-    if(d < near){ near = d; tNear = t; nearWisp = gWisp; }
+    if(d < near){ near = d; tNear = t; }
     if(d < px*.6){ hit = true; break; }
     t += max(d * slope, px*.7);
     if(t > tMax) break;
   }
   // soft skin: rays that just graze the cloud pick up a thin translucent edge
-  float skin = px*1.4 + .0016 + .006*clamp(gWake.x + gWake.y, 0., 1.) + (nearWisp ? .0028 : 0.);   // torn edges are wispy
+  float skin = px*1.4 + .0016 + .006*clamp(gWake.x + gWake.y, 0., 1.);   // torn edges are wispy
   float A = hit ? 1. : 1. - smoothstep(0., skin, near);
   if(A <= 0.){ o = vec4(sky, 1.); return; }
 
@@ -342,13 +317,39 @@ void main(){
   cc *= mix(vec3(1.), vec3(.86,.66,.58), smoothstep(-.30, -.58, q.y));   // ember settles at the bottom
 
   o = vec4(mix(sky, cc, A), 1.);
+}
+
+/* thickness of the torn vapour: soft where thin, lumpy like cloud where thick */
+float shred(vec2 q){
+  float a = texture(uVapor, (q - uMin.xy)/(uMax.xy - uMin.xy)).r * uVaporAmt;
+  if(a < .004) return 0.;
+  vec3 w = R1*vec3(q, .21 + uTime*.004);
+  float soft = dot(texture(uNoise, w*5.3).gba, vec3(.40,.35,.25));
+  float lump = texture(uNoise, R1*w*(.125/.019) + .3).r;
+  // thin vapour comes apart first, the thick middle holds together longest
+  return max(a*(.55 + .95*soft + .45*lump) - .16*(1. - lump) - .02, 0.);
+}
+void main(){
+  paintCloud();
+  if(uVaporAmt <= 0.) return;
+  vec2 q = (gl_FragCoord.xy + uJit - .5*uRes) / uRes.y / uZoom + vec2(0., (1. - uZoom) * .42);
+  vec3 L = normalize(uSun);
+  float under = shred(q - vec2(.0055, -.0065));               // a breath of shade on the cloud behind
+  o.rgb *= 1. - vec3(.03,.10,.17)*smoothstep(0., .8, under)*smoothstep(.28, .34, dot(o.rgb, vec3(.4,.4,.2)));
+  float h = shred(q);
+  if(h <= 0.) return;
+  float e = .0030;
+  vec3 n = normalize(vec3(h - shred(q + vec2(e,0.)), h - shred(q + vec2(0.,e)), -.34));
+  float lit = clamp(dot(n, L)*.6 + .42, 0., 1.), hgt = smoothstep(-.52, .40, q.y);
+  vec3 cc = ramp(.38 + .22*hgt + .44*lit*mix(.80, 1.05, hgt));
+  o.rgb = mix(o.rgb, cc, smoothstep(0., .85, h)*.88);
 }`;
 
 /* ---------- the wake left by the cursor, a small 2D field in cloud space ----------
    R cut (target)  G cut (shown)  B rim (target)  A rim (shown) */
 const WAKE_FS = `#version 300 es
 precision highp float;
-uniform sampler2D uPrev; uniform vec2 uDim; uniform vec4 uSeg; uniform float uHit, uDt;
+uniform sampler2D uPrev; uniform vec2 uDim; uniform vec4 uSeg[4]; uniform float uHit, uDt;
 out vec4 o;
 void main(){
   vec2 uv = gl_FragCoord.xy / uDim, ts = 1. / uDim;
@@ -358,12 +359,56 @@ void main(){
   c = mix(c, b, min(.9, uDt*2.2));                                  // edges soften as it heals
   c.rb = max(c.rb * exp(-uDt*vec2(.55,.75)) - uDt*.03, 0.);         // and the gap slowly closes
   vec2 p = mix(vec2(${BOX_MIN[0].toFixed(2)}, ${BOX_MIN[1].toFixed(2)}), vec2(${BOX_MAX[0].toFixed(2)}, ${BOX_MAX[1].toFixed(2)}), uv);
-  vec2 ab = uSeg.zw - uSeg.xy, ap = p - uSeg.xy;
-  float d = length(ap - ab*clamp(dot(ap,ab)/max(dot(ab,ab),1e-8), 0., 1.));
+  float d = 1e3;
+  for(int i=0;i<4;i++){
+    vec2 ab = uSeg[i].zw - uSeg[i].xy, ap = p - uSeg[i].xy;
+    d = min(d, length(ap - ab*clamp(dot(ap,ab)/max(dot(ab,ab),1e-8), 0., 1.)));
+  }
   c.r = max(c.r, uHit * smoothstep(.023, .005, d));
   c.b = max(c.b, uHit * smoothstep(.049, .019, d));
   c.g += (c.r - c.g) * (1. - exp(-uDt*(c.r > c.g ? 16. : 5.)));
   c.a += (c.b - c.a) * (1. - exp(-uDt*(c.b > c.a ? 7. : 4.)));      // the rim billows up a moment later
+  o = c;
+}`;
+
+/* ---------- vapour torn off by the bird: a tiny smoke simulation ----------
+   R how much  GB which way it is drifting. It is laid down along the real curved
+   path, carried by the push it got, stirred by turbulence, and thins out. */
+const VAPOR_FS = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+uniform sampler2D uPrev; uniform sampler3D uNoise;
+uniform vec2 uDim; uniform vec4 uSeg[4]; uniform vec4 uLay[4];   // uLay: amount at start, at end, drift xy
+uniform vec2 uFar[4];                                                // distance flown at start, at end
+uniform float uDt, uClock;
+out vec4 o;
+void main(){
+  vec2 uv = gl_FragCoord.xy / uDim;
+  vec2 lo = vec2(${BOX_MIN[0].toFixed(2)}, ${BOX_MIN[1].toFixed(2)}), size = vec2(${(BOX_MAX[0]-BOX_MIN[0]).toFixed(2)}, ${(BOX_MAX[1]-BOX_MIN[1]).toFixed(2)});
+  vec2 p = lo + size*uv;
+  vec2 stir = (texture(uNoise, vec3(p*1.5, uClock*.05)).gb - .5)*.10 + (texture(uNoise, vec3(p*4.3, .4 + uClock*.08)).gb - .5)*.09;
+  vec2 vel = texture(uPrev, uv).gb;
+  vec4 c = texture(uPrev, uv - (vel + stir + vec2(0.,.006))*uDt/size);
+  c.r = max(c.r*exp(-uDt*.30) - uDt*.085, 0.);
+  c.gb *= exp(-uDt*2.4);
+  for(int i=0;i<4;i++){
+    vec2 ab = uSeg[i].zw - uSeg[i].xy, ap = p - uSeg[i].xy;
+    float h = clamp(dot(ap,ab)/max(dot(ab,ab),1e-8), 0., 1.), d = length(ap - ab*h);
+    float amt = mix(uLay[i].x, uLay[i].y, h), far = mix(uFar[i].x, uFar[i].y, h);
+    if(amt > .003 && d < .034){
+      // a bundle of fine strands running along the curve, each starting and ending in its own place
+      float side = d * sign(ab.x*ap.y - ab.y*ap.x), a = 0.;
+      for(int j=0;j<6;j++){
+        float k = float(j);
+        float off = (k - 2.5)*.0062 + .0050*sin(far*(19. + 4.*k) + k*2.1);
+        float on = smoothstep(.02, .85, .62*sin(far*(14. + 3.1*k) + k*4.3) + .38*sin(far*(37. + 5.*k) + k));
+        float wide = .0032 + .0034*on;
+        a = max(a, on * exp(-(side-off)*(side-off)/(wide*wide)));
+      }
+      c.r = max(c.r, amt*a);
+    }
+    c.gb = mix(c.gb, uLay[i].zw, step(1e-5, dot(ab,ab)) * smoothstep(.060, .010, d) * .55);
+  }
   o = c;
 }`;
 
@@ -468,7 +513,7 @@ const EmberSky = {
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
       return { p, u: new Proxy({}, { get: (m, n) => m[n] ?? (m[n] = gl.getUniformLocation(p, n)) }) };
     };
-    const P = { noise: mk(NOISE_FS), bake: mk(BAKE_FS), cloud: mk(CLOUD_FS), wake: mk(WAKE_FS), resolve: mk(RESOLVE_FS), present: mk(PRESENT_FS) };
+    const P = { noise: mk(NOISE_FS), bake: mk(BAKE_FS), cloud: mk(CLOUD_FS), wake: mk(WAKE_FS), vapor: mk(VAPOR_FS), resolve: mk(RESOLVE_FS), present: mk(PRESENT_FS) };
 
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
@@ -545,60 +590,58 @@ const EmberSky = {
     /* The cursor as a bird. It chases the pointer with a little inertia, so its
        path curves, and only cuts while it is actually flying. Mouse and pen only:
        touch scrolling never disturbs the sky. */
-    const WK = [768, 300], WAKE_LIFE = 9;
+    const WK = [768, 300], VP = [1024, 392], WAKE_LIFE = 9, VAPOR_LIFE = 5;
     const wakeTex = [target(...WK), target(...WK)];
-    for (const t of wakeTex) { into(t, ...WK); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
-    const bird = { in: false, x: 0, y: 0, tx: 0, ty: 0, life: 0 };
+    const vapTex = [target(...VP), target(...VP)];
+    gl.clearColor(0, 0, 0, 0);
+    for (const t of wakeTex) { into(t, ...WK); gl.clear(gl.COLOR_BUFFER_BIT); }
+    for (const t of vapTex) { into(t, ...VP); gl.clear(gl.COLOR_BUFFER_BIT); }
+    const bird = { in: false, x: 0, y: 0, tx: 0, ty: 0, life: 0, vapor: 0, px: 0, py: 0, far: 0, lay: 0, clock: 0 };
     const onMove = (e) => {
       if (e.pointerType === 'touch') return;
       const b = host.getBoundingClientRect(), z = zoomFor(b.width / b.height);
       bird.tx = (e.clientX - b.left - b.width/2) / b.height / z;
       bird.ty = (b.height/2 - e.clientY + b.top) / b.height / z + (1 - z) * .42;
-      if (!bird.in) { bird.in = true; bird.x = bird.tx; bird.y = bird.ty; }
+      if (!bird.in) { bird.in = true; bird.x = bird.px = bird.tx; bird.y = bird.py = bird.ty; }
     };
     const onLeave = () => { bird.in = false; };
-    // depth of the cloud's front face here, or null over open sky
-    const frontAt = (x, y) => {
-      let z = null;
-      for (const [bx, by, bz, br] of blobs) { const k = br*br - (x-bx)**2 - (y-by)**2; if (k > 0) { const f = bz - Math.sqrt(k); if (z === null || f < z) z = f; } }
-      return z;
-    };
-    let puffs = [], travelled = 0;
-    const throwPuffs = (dt, dx, dy, speed) => {
-      for (const p of puffs) {
-        p.age += dt; const drag = Math.exp(-dt * 2.1);
-        p.vx *= drag; p.vy = p.vy*drag + dt*.006; p.vz *= drag;
-        p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt;
-      }
-      puffs = puffs.filter(p => p.age < p.life);
-      const len = Math.hypot(dx, dy), z = len > 0 ? frontAt(bird.x, bird.y) : null;
-      if (z === null || speed < .25 || !o.wake) { travelled = 0; return; }
-      travelled += len;
-      while (travelled > .075) {
-        travelled -= .075;
-        if (puffs.length >= 8) break;
-        const R = () => Math.random() - .5, go = Math.min(speed, 1.6) * .22, u = Math.random();
-        const ex = dx/len + R()*.35, ey = dy/len + R()*.35, ez = -.12, el = Math.hypot(ex, ey, ez);
-        puffs.push({ dx: ex/el, dy: ey/el, dz: ez/el, long: 2.4 + Math.random()*2.2, x: bird.x - dx*u + R()*.03, y: bird.y - dy*u + R()*.03, z: z - .022,
-          vx: ex/el*go + R()*.05, vy: ey/el*go + R()*.05 + .01, vz: -.05 - Math.random()*.06,
-          r: .0065 + Math.random()**2*.012, age: 0, life: 1.3 + Math.random()*1.3 });
-      }
-    };
+    const overCloud = (x, y) => blobs.some(([bx, by, , br]) => (x-bx)**2 + (y-by)**2 < (br*1.02)**2);
+    const STEPS = 4, seg = new Float32Array(16), lay = new Float32Array(16), far = new Float32Array(8);
     const fly = (dt) => {
-      dt = Math.min(dt, .1);
-      const x = bird.x, y = bird.y, f = 1 - Math.exp(-dt * 13);
-      if (bird.in) { bird.x += (bird.tx - x) * f; bird.y += (bird.ty - y) * f; }
-      const speed = Math.hypot(bird.x - x, bird.y - y) / dt;
-      const hit = Math.min(1, Math.max(0, (speed - .04) / .35));    // drifting slowly barely marks it
-      throwPuffs(dt, bird.x - x, bird.y - y, speed);
-      if (hit > 0) bird.life = WAKE_LIFE; else bird.life = Math.max(0, bird.life - dt);
-      if (!bird.life) return;
-      const u = P.wake.u;
-      gl.useProgram(P.wake.p); into(wakeTex[1], ...WK);
-      bind(0, gl.TEXTURE_2D, wakeTex[0], u.uPrev);
-      gl.uniform2f(u.uDim, ...WK); gl.uniform4f(u.uSeg, x, y, bird.x, bird.y);
-      gl.uniform1f(u.uHit, hit); gl.uniform1f(u.uDt, dt); draw();
-      wakeTex.reverse();
+      dt = Math.min(dt, .1); bird.clock += dt;
+      // chase the pointer in small steps, so a tight turn is a curve and not a corner
+      const h = dt / STEPS, f = 1 - Math.exp(-h * 15);
+      let moved = 0;
+      for (let i = 0; i < STEPS; i++) {
+        const x = bird.x, y = bird.y, u = (i + 1) / STEPS;
+        if (bird.in) { bird.x += (bird.px + (bird.tx - bird.px)*u - x) * f; bird.y += (bird.py + (bird.ty - bird.py)*u - y) * f; }
+        const dx = bird.x - x, dy = bird.y - y, len = Math.hypot(dx, dy), v = len / h;
+        const was = bird.lay; moved += len; far.set([bird.far, bird.far += len], i*2);
+        const want = v > .15 && overCloud(bird.x, bird.y) ? Math.min(1, v / .7) : 0;
+        bird.lay += (want - bird.lay) * (1 - Math.exp(-h * 45));
+        const push = v > 0 ? Math.min(v, 1.8) * .20 / v / h : 0;
+        seg.set([x, y, bird.x, bird.y], i*4); lay.set([was, bird.lay, dx*push, dy*push], i*4);
+      }
+      bird.px = bird.tx; bird.py = bird.ty;
+      const hit = Math.min(1, Math.max(0, (moved / dt - .04) / .35));    // drifting slowly barely marks it
+      bird.life = hit > 0 ? WAKE_LIFE : Math.max(0, bird.life - dt);
+      bird.vapor = bird.lay > .01 ? VAPOR_LIFE : Math.max(0, bird.vapor - dt);
+      if (bird.life) {
+        const u = P.wake.u;
+        gl.useProgram(P.wake.p); into(wakeTex[1], ...WK);
+        bind(0, gl.TEXTURE_2D, wakeTex[0], u.uPrev);
+        gl.uniform2f(u.uDim, ...WK); gl.uniform4fv(u['uSeg[0]'], seg);
+        gl.uniform1f(u.uHit, hit); gl.uniform1f(u.uDt, dt); draw();
+        wakeTex.reverse();
+      }
+      if (bird.vapor) {
+        const u = P.vapor.u;
+        gl.useProgram(P.vapor.p); into(vapTex[1], ...VP);
+        bind(0, gl.TEXTURE_2D, vapTex[0], u.uPrev); bind(1, gl.TEXTURE_3D, noiseTex, u.uNoise);
+        gl.uniform2f(u.uDim, ...VP); gl.uniform4fv(u['uSeg[0]'], seg); gl.uniform4fv(u['uLay[0]'], lay); gl.uniform2fv(u['uFar[0]'], far);
+        gl.uniform1f(u.uDt, dt); gl.uniform1f(u.uClock, bird.clock % 1000); draw();
+        vapTex.reverse();
+      }
     };
 
     function frame(ms) {
@@ -614,9 +657,8 @@ const EmberSky = {
       gl.uniform1f(u.uZoom, zoomFor(aspect));
       bind(2, gl.TEXTURE_2D, wakeTex[0], u.uWake);
       gl.uniform1f(u.uWakeAmt, bird.life > 0 ? o.wake : 0);
-      gl.uniform1i(u.uPuffs, puffs.length);
-      if (puffs.length) gl.uniform4fv(u['uPuff[0]'], new Float32Array(puffs.flatMap(p => [p.x, p.y, p.z, p.r * Math.min(1, p.age*9) * Math.pow(Math.max(0, 1 - p.age/p.life), .6)])));
-      if (puffs.length) gl.uniform4fv(u['uPuffDir[0]'], new Float32Array(puffs.flatMap(p => [p.dx, p.dy, p.dz, 1 + p.long * Math.min(1, .35 + p.age*3)])));   // drawn out as it flies
+      bind(3, gl.TEXTURE_2D, vapTex[0], u.uVapor);
+      gl.uniform1f(u.uVaporAmt, bird.vapor > 0 ? Math.min(1, o.wake) : 0);
       gl.uniform1f(u.uDetail, o.detail);
       gl.uniform3f(u.uSun, -.66 + .03*Math.sin(t*.03), .58, -.48);
       gl.uniform3fv(u.uMin, BOX_MIN); gl.uniform3fv(u.uMax, BOX_MAX);
@@ -643,7 +685,9 @@ const EmberSky = {
       const dt = now - last; last = now;
       // Adaptive resolution. Loading hitches don't count: the first frames are
       // skipped and the median is used. If it had to drop, it tries again later.
-      if (++seen > 20 && dt < 400) times.push(dt);
+      // A passing bird costs a little extra; that alone must not blur the sky,
+      // so those frames only count when they are really struggling.
+      if (++seen > 20 && dt < 400 && (!bird.vapor || dt > 2200 / o.fps)) times.push(dt);
       if (times.length === 24) {
         const mid = times.sort((a, b) => a - b)[12], goal = 1000 / o.fps; times = [];
         if (mid > goal * 1.3 && scale > .4) {
