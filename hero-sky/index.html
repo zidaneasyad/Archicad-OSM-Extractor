@@ -5,269 +5,189 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Dereal</title>
 <meta name="description" content="Architecture by Dereal Studio.">
-<meta name="claude:search" content="An architecture portfolio page with placeholder projects. It opens on an animated golden cloud against a teal sky with the word Dereal standing behind the cloud, then sinks through ember mist into projects, an index of work, the team and contact details. Also known as an architect portfolio website or studio homepage.">
+<meta name="claude:search" content="An architecture portfolio with placeholder projects. It opens on an animated golden cloud with the word Dereal standing behind it, then sinks through ember mist to one long sunlit landscape of model buildings seen from the air. Wherever shade falls, from buildings, clouds or a bird that follows the cursor, the models turn into cream line drawings on deep green. Also known as an architect portfolio website or interactive 3D studio homepage.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@300..800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400..600&family=Rufina:wght@700&display=swap">
 <style>
-/* Colours come from the sky: down through ember, rust and plum, back to its teal */
-:root{
-  color-scheme:dark;
-  --ember:#b8471a; --rust:#87321a; --plum:#472430; --teal:#0c292c;
-  --gold:#f7bd68; --cream:#fff1d6;
-  --display:"Geologica",system-ui,sans-serif;
-  --text:"Geologica",system-ui,sans-serif;
-  --gutter:max(5vw,20px);
-  --rail:0px;
-}
+:root{color-scheme:dark;--ember:#b8471a;--shade:#0c2c2f;--deep:#0a2427;--cream:#fff1d6;--gold:#f7bd68;
+  --title:Rufina,"Iowan Old Style",Georgia,serif;--read:Newsreader,Georgia,serif;--gutter:max(5vw,20px)}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;background:var(--teal)}
-body{margin:0;background:var(--teal);color:var(--cream);font:350 17px/1.55 var(--text);overflow-x:clip;-webkit-font-smoothing:antialiased}
-h1,h2,h3,p,dl,dd,ul,figure{margin:0;padding:0}
-ul{list-style:none}
-img{display:block;width:100%;height:auto}
-a{color:inherit;text-decoration:none}
-a:hover{color:var(--gold)}
-:focus-visible{outline:2px solid var(--gold);outline-offset:5px;border-radius:2px}
-::selection{background:var(--gold);color:var(--teal)}
-h2,h3{font-family:var(--display);font-weight:550;line-height:1;letter-spacing:-.035em;text-wrap:balance}
-.skip{position:absolute;left:-999px}
-.skip:focus{left:16px;top:16px;z-index:50;background:var(--teal);padding:12px 16px}
+html{background:var(--shade);scroll-behavior:smooth}
+body{margin:0;background:var(--shade);color:var(--cream);font:400 19px/1.5 var(--read);overflow-x:clip;-webkit-font-smoothing:antialiased}
+body.held{overflow:hidden}
+h1,h2,h3,p,dl,dd,ul{margin:0;padding:0}ul{list-style:none}
+h1,h2,h3{font-family:var(--title);font-weight:700;line-height:1.02;letter-spacing:-.018em;text-wrap:balance}
+a,button{color:inherit;font:inherit;text-decoration:none;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:5px;border-radius:3px}
+::selection{background:var(--gold);color:var(--shade)}
+.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:16px;z-index:50;background:var(--shade);padding:12px 16px}
 
-/* ---- sky ---- */
+/* sky */
 .descent{position:relative;height:185vh;height:185svh;background:var(--ember)}
-.sky{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;
-  background:linear-gradient(#0a2628 0%,#164346 34%,#f6b04f 52%,#d9682a 74%,var(--ember) 100%)}
+.sky{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;background:linear-gradient(#0a2628 0%,#164346 34%,#f6b04f 52%,#d9682a 74%,var(--ember) 100%)}
 .sky canvas{display:block;width:100%;height:100%}
-.top{position:absolute;z-index:2;inset:0 0 auto;display:flex;justify-content:space-between;align-items:flex-start;gap:24px;
-  padding:max(26px,env(safe-area-inset-top,0px)) calc(var(--gutter) + var(--rail)*.55) 0 var(--gutter)}
-.top p{font-size:clamp(16px,1.2vw,19px);line-height:1.35;max-width:19em}
-
-.top a{padding:10px 0;margin-top:-10px;text-decoration:none;font-size:clamp(16px,1.2vw,19px)}
+.top{position:absolute;z-index:2;inset:0 0 auto;display:flex;justify-content:space-between;gap:24px;padding:max(24px,env(safe-area-inset-top,0px)) var(--gutter) 0;font-size:clamp(17px,1.3vw,20px);line-height:1.3}
+.top p{max-width:17em}.top a{padding:8px 0;margin-top:-8px;align-self:start}
 .top a:hover{color:var(--gold)}
-/* The name is painted into the sky behind the cloud. This copy is for assistive tech, and shows if WebGL is missing */
-.name{position:absolute;z-index:1;left:var(--gutter);top:20vh;font:700 min(24vw,42vh)/.8 var(--display);opacity:0;pointer-events:none}
+.name{position:absolute;z-index:1;inset:18vh 0 auto;text-align:center;font-size:min(30vw,46vh);line-height:.8;opacity:0;pointer-events:none}
 .no-gl .name{opacity:1}
 
+/* land: everything is placed on the ground in page units (--u px each) */
+.land{position:relative;z-index:1;height:calc(var(--V,106)*var(--u,90px) + var(--tail,0px));background:linear-gradient(var(--ember) 30%,var(--shade) 30%)}
+.land>.view{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
+.land canvas{display:block;width:100%;height:100%}
+.on{position:absolute;left:calc(var(--x)*var(--u));top:calc(var(--v)*var(--u));width:calc(var(--w)*var(--u))}
+.on{transition:opacity .3s}.held .on{opacity:0;pointer-events:none}.crew{display:none}
+.on h2{font-size:clamp(38px,calc(.80*var(--u)),104px)}
+.on h3{font-size:clamp(33px,calc(.64*var(--u)),84px)}
+.on p{margin-top:.75em;max-width:31em;font-size:clamp(18px,calc(.215*var(--u)),25px)}
+.intro h2{font-size:clamp(40px,calc(.90*var(--u)),140px)}
+.go{display:inline-block;margin-top:14px;padding:11px 20px 12px;margin-left:-20px;border-radius:40px 60px 46px 70px/50px 38px 60px 44px;color:var(--gold);font-size:clamp(18px,calc(.215*var(--u)),25px);transition:background .25s}
+.go:hover,.go:focus-visible{background:#061c1ecc}
+.spot{position:absolute;left:calc(var(--x)*var(--u));top:calc(var(--v)*var(--u));width:calc(var(--w)*var(--u));height:calc(var(--h)*var(--u));border-radius:40%}
+.tag{text-align:center;font-size:clamp(15px,calc(.185*var(--u)),21px);line-height:1.22}
+.tag b{display:block;font-family:var(--title);font-size:1.22em;letter-spacing:-.01em}
+.end h2{font-size:clamp(56px,calc(1.62*var(--u)),220px);line-height:.92}
+.end .mail{display:inline-block;margin-top:.7em;padding:8px 0;font:700 clamp(28px,calc(.52*var(--u)),70px)/1 var(--title);color:var(--gold)}
+.end .mail:hover{color:var(--cream)}
+.end div{display:flex;flex-wrap:wrap;gap:12px 60px;margin-top:2.2em}.end div p{margin:0}
+.end .fine{font-size:16px;opacity:.72;margin-top:2em}
 
-/* ---- the descent continues: one unbroken gradient to the bottom of the page ---- */
-main{position:relative;z-index:1;margin-top:-78vh;margin-top:-78svh;
-  padding-right:var(--rail)}
-main::before{content:"";position:absolute;z-index:-1;inset:78vh 0 0;inset:78svh 0 0;
-  background:linear-gradient(in oklab,var(--ember) 0,var(--ember) 12vh,var(--rust) 26%,var(--plum) 60%,var(--teal) 92%)}
-section,article{padding-inline:var(--gutter)}
-
-.lead{display:grid;gap:36px;padding-block:22vh 5vh}
-.lead h2{font-size:clamp(46px,7.6vw,132px);max-width:11.5em}
-.lead p{max-width:34em;font-size:clamp(19px,1.5vw,23px)}
-
-/* ---- projects ---- */
-.job{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:clamp(16px,2vw,32px);padding-bottom:clamp(110px,17vh,210px);scroll-margin-top:8vh}
-.job h3{font-size:clamp(44px,6vw,104px)}
-.job figure{position:relative}
-.words{padding-top:26px}
-.words p{max-width:31em;margin-top:18px}
-.facts{margin-top:22px;display:grid;grid-template-columns:max-content 1fr;gap:3px 22px;font-size:17px}
-.facts dt{color:color-mix(in oklab,var(--cream) 78%,var(--rust))}
-.wide{padding-left:0}
-.wide figure{grid-column:1/-1;margin-right:calc(var(--gutter)*-1)}
-.mist figure{margin-right:calc((var(--gutter) + var(--rail))*-1)}
-.mist img{aspect-ratio:2/1;object-fit:cover;-webkit-mask:linear-gradient(transparent 2%,rgb(0 0 0/.35) 22%,#000 52%);mask:linear-gradient(transparent 2%,rgb(0 0 0/.35) 22%,#000 52%)}
-
-.wide .words{grid-column:1/-1;padding-left:var(--gutter);display:grid;grid-template-columns:7fr 5fr;gap:clamp(16px,2vw,32px)}
-.wide .words p:first-child{margin-top:0}
-
-.right figure{grid-column:5/-1;grid-row:1;margin-right:calc(var(--gutter)*-1)}
-.right .words{grid-column:1/5;grid-row:1;align-self:end;padding-bottom:22px}
-.left figure{grid-column:1/9;grid-row:1;margin-left:calc(var(--gutter)*-1)}
-.left .words{grid-column:9/-1;grid-row:1;align-self:end;padding-bottom:22px}
-.left h3,.right h3{font-size:clamp(44px,5vw,88px)}
-.deep figure{grid-column:6/12;grid-row:1}
-.deep .words{grid-column:1/6;grid-row:1;align-self:end;padding-bottom:22px}
-
-/* ---- index ---- */
-.index{padding-bottom:clamp(110px,17vh,200px);scroll-margin-top:8vh}
-.index h2,.studio h2{font-size:clamp(44px,6vw,104px)}
-table{width:100%;margin-top:34px;border-collapse:collapse;font-size:clamp(17px,1.4vw,21px)}
-th,td{text-align:left;padding:13px 18px 13px 0;vertical-align:baseline}
-thead th{border:0;font-weight:400;font-size:17px;padding-block:0 8px;color:color-mix(in oklab,var(--cream) 78%,var(--plum))}
-
-td:first-child,td:last-child{font-variant-numeric:tabular-nums}
-tbody th{font-family:var(--display);font-weight:600;font-size:1.65em;line-height:1}
-td:last-child,thead th:last-child{text-align:right;padding-right:0}
-
-/* ---- studio, contact ---- */
-.studio{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:clamp(16px,2vw,32px);row-gap:44px;padding-bottom:clamp(120px,20vh,240px);scroll-margin-top:8vh}
-.studio h2{grid-column:1/-1;max-width:10em}
-.studio .say{grid-column:1/7;display:grid;align-content:start;gap:18px;font-size:clamp(19px,1.5vw,23px);max-width:31em}
-.studio ul{grid-column:8/-1;align-self:start}
-.studio li{display:flex;justify-content:space-between;gap:16px;padding-block:9px}
-footer{padding:0 var(--gutter) max(34px,env(safe-area-inset-bottom,0px));scroll-margin-top:12vh}
-footer h2{font-size:clamp(54px,11vw,196px);line-height:.84}
-footer .mail{display:inline-block;margin-top:30px;padding:8px 0;font:600 clamp(28px,3.6vw,60px)/1.05 var(--display)}
-.foot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:clamp(60px,12vh,130px);align-items:end}
-.foot :last-child{justify-self:end}
-.note{margin-top:34px;color:color-mix(in oklab,var(--cream) 74%,var(--teal));font-size:16px}
-
-
-@media (max-width:820px){
-  :root{--rail:0px}
-  body{font-size:17px}
-  .top{flex-direction:row;padding-right:var(--gutter)}
-  .top p{max-width:11.5em}
-
-
-
-  .job,.studio,.foot{display:block}
-  .job .words,.wide .words{display:block;padding:22px 0 0}
-  .wide .words{padding-inline:var(--gutter) 0}
-  .wide .words>div+div{margin-top:18px}
-  .right figure,.left figure,.deep figure{margin-inline:calc(var(--gutter)*-1)}
-
-
-  .studio>*+*{margin-top:36px}
-  .foot>*+*{margin-top:20px}
-  .foot>:last-child{justify-self:start}
-
-  th,td{padding-right:12px}
-
+/* an opened project */
+dialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;color:inherit;overflow:auto;overscroll-behavior:contain;opacity:0;transition:opacity .45s .35s}
+dialog.in{opacity:1}dialog::backdrop{background:none}
+.close{position:fixed;z-index:3;right:var(--gutter);top:max(18px,env(safe-area-inset-top,0px));padding:12px 20px 13px;margin-right:-20px;border-radius:40px 60px 46px 70px/50px 38px 60px 44px;background:#061c1ee0;color:var(--gold)}
+.close:hover{color:var(--cream)}
+.room{padding:max(11vh,90px) var(--gutter) 14vh;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:clamp(18px,2.2vw,40px)}
+.room h2{grid-column:1/9;font-size:clamp(46px,8vw,150px);line-height:.94}
+.room .said{grid-column:9/-1;align-self:end;font-size:clamp(18px,1.45vw,23px)}
+.plate{position:relative;margin:0;overflow:hidden;touch-action:pan-y}
+.plate img{display:block;width:100%;height:100%;object-fit:cover}
+.plate .drawn{position:absolute;inset:0;-webkit-mask:radial-gradient(circle at var(--mx,-40%) var(--my,50%),#000 calc(var(--r,15vw)*.96),transparent var(--r,15vw));mask:radial-gradient(circle at var(--mx,-40%) var(--my,50%),#000 calc(var(--r,15vw)*.96),transparent var(--r,15vw))}
+.room .eye{grid-column:1/-1;margin-inline:calc(var(--gutter)*-1);height:min(88svh,62vw)}
+.room .big{grid-column:1/9;margin-left:calc(var(--gutter)*-1)}
+.room .side{grid-column:9/-1;align-self:center;display:grid;gap:26px}
+.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 20px}.facts dt{opacity:.74}
+.room .tries{grid-column:1/-1;margin-inline:calc(var(--gutter)*-1)}
+.room .next{grid-column:1/-1;justify-self:start;font:700 clamp(30px,4.4vw,80px)/1 var(--title);color:var(--gold);padding:10px 0;text-align:left}
+.room .next:hover{color:var(--cream)}
+@media(max-width:819px){
+  body{font-size:18px}.top p{max-width:12em}
+  .on p{font-size:18px}.on h3{font-size:clamp(32px,9.4vw,60px)}.intro h2{font-size:clamp(38px,11vw,84px)}.end h2{font-size:clamp(54px,16vw,120px)}
+  .tag{font-size:15px}[data-person]{display:none}.crew{display:block;margin-top:14px}.crew b{font-weight:400;font-family:var(--title)}
+  .land{--tail:190px}
+  .room>*,.room h2,.room .said,.room .big,.room .side{grid-column:1/-1}.room .big{margin-right:calc(var(--gutter)*-1)}.room .eye{height:72svh}
+  .plate .drawn{--r:30vw}
 }
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* no WebGL: the same words as a plain page */
+.no-land .land{height:auto;background:linear-gradient(var(--ember),#0c2c2f 40vh);padding:8vh var(--gutter)}
+.no-land .view,.no-land .spot{display:none}.no-land .on{position:static;width:auto;max-width:44em;margin-bottom:9vh;text-align:left}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}dialog,.go{transition:none}}
 </style>
 </head>
 <body>
-<a class="skip" href="#projects">Skip to projects</a>
-
+<a class="skip" href="#p0">Skip to projects</a>
 <div class="descent" id="top">
   <div class="sky" id="sky"><canvas aria-hidden="true"></canvas><h1 class="name">Dereal</h1></div>
-  <header class="top">
-    <p>Architecture, somewhere between drawn and built.</p>
-    <a href="#contact">Contact</a>
-  </header>
+  <header class="top"><p>Architecture, somewhere between drawn and built.</p><a href="#contact">Contact</a></header>
 </div>
 
-<main>
-  <section class="lead">
-    <h2>Every building was unreal first.</h2>
-    <p>Dereal comes from derealization: the moment a place you know stops feeling real. We design for the moment just before, while a drawing is still deciding whether to become a building.</p>
-  </section>
-
-  <div id="projects">
-    <article class="job wide mist" id="ridge-refuge" data-name="Ridge refuge">
-      <figure><img src="img/ridge-refuge.jpg" width="1800" height="900" alt="A small timber cabin with a glowing gable window, standing on a snowy ridge above the clouds"></figure>
-      <div class="words">
-        <div><h3>Ridge refuge</h3></div>
-        <div><p>Eight bunks, one stove and a window the size of the gable. It was flown up in eleven loads and stands on four steel legs, so the ridge underneath is untouched.</p>
-        <dl class="facts"><dt>Place</dt><dd>Placeholder Pass</dd><dt>Size</dt><dd>38 m²</dd><dt>Finished</dt><dd>2025</dd></dl></div>
-      </div>
-    </article>
-
-    <article class="job right" id="slope-house" data-name="Slope house">
-      <figure><img src="img/slope-house.jpg" width="1500" height="1000" loading="lazy" alt="A house of stacked concrete slabs reaching out from a dry hillside between cypress trees"></figure>
-      <div class="words">
-        <h3>Slope house</h3>
-        <p>Three slabs slide past each other as the hill falls away. The lowest one leaves the ground completely and ends in a pool.</p>
-        <dl class="facts"><dt>Place</dt><dd>Placeholder Hills</dd><dt>Size</dt><dd>290 m²</dd><dt>Finished</dt><dd>2024</dd></dl>
-      </div>
-    </article>
-
-    <article class="job wide" id="arcade-library" data-name="Arcade library">
-      <figure><img src="img/arcade-library.jpg" width="1800" height="900" loading="lazy" alt="A long library facade with two storeys of deep arches, lit by low sun, with people crossing the square"></figure>
-      <div class="words">
-        <div><h3>Arcade library</h3></div>
-        <div><p>The arches are deep enough to sit in. They shade the reading rooms all summer and give the square thirty places to wait out the rain.</p>
-        <dl class="facts"><dt>Place</dt><dd>Placeholder City</dd><dt>Size</dt><dd>6,400 m²</dd><dt>Finished</dt><dd>2023</dd></dl></div>
-      </div>
-    </article>
-
-    <article class="job left" id="ring-baths" data-name="Ring baths">
-      <figure><img src="img/ring-baths.jpg" width="1500" height="1000" loading="lazy" alt="A ring of concrete columns standing in calm water, with steps leading down into the sea"></figure>
-      <div class="words">
-        <h3>Ring baths</h3>
-        <p>A public bath with no doors. The ring calms the swell, and the tide decides how many of the steps you get.</p>
-        <dl class="facts"><dt>Place</dt><dd>Placeholder Harbour</dd><dt>Size</dt><dd>520 m²</dd><dt>Finished</dt><dd>2022</dd></dl>
-      </div>
-    </article>
-
-    <article class="job deep" id="light-archive" data-name="Light archive">
-      <figure><img src="img/light-archive.jpg" width="1100" height="1320" loading="lazy" alt="An underground hall lined with shelves, with sunlight falling through a round opening onto a stone plinth"></figure>
-      <div class="words">
-        <h3>Light archive</h3>
-        <p>Four kilometres of shelving under a city square, and one round opening to the sky. At noon the sun reaches the reading table.</p>
-        <dl class="facts"><dt>Place</dt><dd>Placeholder City</dd><dt>Size</dt><dd>2,100 m²</dd><dt>Finished</dt><dd>2026</dd></dl>
-      </div>
-    </article>
-  </div>
-
-  <section class="index" aria-labelledby="all">
-    <h2 id="all">Other work</h2>
-    <table>
-      <thead><tr><th scope="col">Project</th><th scope="col">Type</th><th scope="col">Year</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-  </section>
-
-  <section class="studio" id="studio">
-    <h2>Nine people, one drawing table</h2>
-    <div class="say">
-      <p>We walk a site before we draw it. The slope, the wind and the way water leaves the ground decide more than we do.</p>
-      <p>Then we stay small. The people who sketch your building are the ones who stand on the scaffold when it goes up.</p>
-    </div>
-    <ul>
-      <li><span>Name Surname</span><span>Founding partner</span></li>
-      <li><span>Name Surname</span><span>Founding partner</span></li>
-      <li><span>Name Surname</span><span>Project architect</span></li>
-      <li><span>Name Surname</span><span>Project architect</span></li>
-      <li><span>Name Surname</span><span>Landscape</span></li>
-    </ul>
-  </section>
-
-  <footer id="contact">
-    <h2>Show us somewhere real</h2>
-    <a class="mail" href="mailto:studio@example.com">studio@example.com</a>
-    <div class="foot">
-      <p>12 Placeholder Street<br>Placeholder City 00000</p>
-      <p><a href="tel:+15550100">+1 555 0100</a></p>
-      <p><a href="#top">Back up to the sky</a></p>
-    </div>
-    <p class="note">Name, text, figures and images on this page are placeholders.</p>
-  </footer>
+<main class="land" id="land">
+  <div class="view"><canvas aria-hidden="true"></canvas></div>
+  <section class="on intro" data-at="intro"><h2>In the light it’s built.<br>In the shade it’s still a drawing.</h2>
+    <p>Dereal is short for derealization, when a place you know stops feeling real. Buildings do it too, if you look at the right moment. Fly over ours and see.</p></section>
+  <div id="projects"></div>
+  <section class="on" data-at="shed" data-shade id="us"><h3>Our own roof leaks in two places</h3>
+    <p>We work in a shed with a sawtooth roof and one table, seven chairs long. Whoever arrives last sits under the bucket.</p><ul class="crew"></ul></section>
+  <div id="people"></div>
+  <section class="on" data-at="town" data-shade><h3>Things we left in the same valley</h3></section>
+  <div id="town"></div>
+  <footer class="on end" data-at="end" id="contact"><h2>Show us somewhere real</h2>
+    <a class="mail" href="mailto:hello@example.com">hello@example.com</a>
+    <div><p>Dereal Studio<br>12 Placeholder Street, Placeholder City</p><p><a href="tel:+15550100">+1 555 0100</a></p><p><a href="#top">Back above the cloud</a></p></div>
+    <p class="fine">Projects, people and contact details on this page are placeholders.</p></footer>
 </main>
-
+<dialog id="room" aria-labelledby="room-title"></dialog>
 
 <script src="ember-sky.js"></script>
+<script src="land.js"></script>
 <script>
 {
-const $ = s => document.querySelector(s);
+const $ = s => document.querySelector(s), q = new URLSearchParams(location.search), still = q.has('still');
 
-/* other work, newest first */
-const WORK = [['Ridge refuge','Mountain hut',2025],['Weather station','Research',2021],['Snowline chapel','Religious',2019],['Orchard school','Education',2024],['Slope house','Private house',2024],
-  ['Quarry theatre','Culture',2020],['Arcade library','Public library',2023],['Ferry hall','Transport',2018],['Ring baths','Public bath',2022],['Light archive','Archive',2026]];
-$('#rows').innerHTML = WORK.sort((a, b) => b[2] - a[2]).map(([n, t, y]) => `<tr><th scope="row">${n}</th><td>${t}</td><td>${y}</td></tr>`).join('');
+/* ---- the work: change words here ---- */
+const PROJECTS = [
+  { id:'ridge-refuge', name:'A cabin with nothing under it', line:'Eight bunks and a stove, held off the rock on four steel legs. The ridge never found out it was built on.', more:'It came up in eleven helicopter loads and was bolted together in nine days between two storms. The gable is one sheet of glass, so the weather is always in the room and never on you.', facts:[['Place','Placeholder Pass'],['Size','38 m²'],['Finished','2025']], alt:'A small timber cabin with a glowing gable window on a snowy ridge above the clouds' },
+  { id:'slope-house', name:'A house that won’t sit down', line:'Three slabs slide past each other as the hill drops away. The lowest one leaves the ground and ends in a pool.', more:'The clients asked for a house on the slope. We kept drawing it and it kept leaving. In the end only one wall touches the hill, and everything else hangs from it.', facts:[['Place','Placeholder Hills'],['Size','290 m²'],['Finished','2024']], alt:'A house of stacked concrete slabs reaching out from a dry hillside between cypress trees' },
+  { id:'arcade-library', name:'A library made of doorways', line:'Nine arches deep enough to sit in, and behind them the books. Nobody has found the main entrance, because there isn’t one.', more:'The arches shade the reading rooms all summer. In winter the sun drops below them and gets as far as the shelves. A tree stands in the court because it was there first.', facts:[['Place','Placeholder City'],['Size','6,400 m²'],['Finished','2023']], alt:'A long library front with two storeys of deep arches in low sun, people crossing the square' },
+  { id:'ring-baths', name:'A shore bent into a circle', line:'Twenty columns stand in the lake and hold a lid over nothing. Inside the ring the water is flat, even when the lake isn’t.', more:'There are no doors and no desk. You walk out along the jetty, step down as far as you dare, and the level of the lake decides how many steps that is.', facts:[['Place','Placeholder Lake'],['Size','520 m²'],['Finished','2022']], alt:'A ring of concrete columns standing in calm water with steps leading down' },
+  { id:'light-archive', name:'A basement with its own noon', line:'A square with a hole in it. Underneath, a hall of shelves waits for the ten minutes a day when the sun reaches the table.', more:'The city wanted the square back and the archive out of sight, so we put one under the other. People eat lunch around the opening and have no idea they are the skyline.', facts:[['Place','Placeholder City'],['Size','2,100 m²'],['Finished','2026']], alt:'An underground hall lined with shelves, sunlight falling through a round opening onto a stone table' }];
+const PEOPLE = [['Name Surname','founding partner'],['Name Surname','founding partner'],['Name Surname','architect'],['Name Surname','architect'],['Name Surname','models']];
+const TOWN = [['A station for watching nothing','Research, 2021'],['A chapel for one line of light','Religious, 2019'],['A school that is mostly roof','Education, 2024'],['A theatre the quarry left','Culture, 2020'],['A ferry hall without a ferry','Transport, 2018']];
 
-/* ---- sky, with the name standing behind the cloud ---- */
-const FONT = 'Geologica', NAME = 'Dereal';
-function drawName(x, w, h) {
-  const pad = Math.max(w * .05, 20), tall = w / h < .95;
-  x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--cream'); x.textBaseline = 'alphabetic';
-  const set = px => { x.font = `650 ${px}px ${FONT}, system-ui, sans-serif`; x.letterSpacing = `${-px * .045}px`; };
-  set(100); const fit = 100 * (w - pad*2) / (x.measureText(NAME).width + 4.5);
-  const size = Math.min(fit, h * (tall ? .3 : .47)); set(size);
-  const wide = x.measureText(NAME).width + size*.045;
-  x.fillText(NAME, (w - wide) / 2 - size*.04, h * (tall ? .315 : .435));
-}
-const q = new URLSearchParams(location.search);
-const sky = EmberSky.mount($('#sky'), {
-  floor: getComputedStyle(document.documentElement).getPropertyValue('--ember').trim(),
-  backdrop: drawName, still: q.has('still'), startTime: +(q.get('t') || 0)
+/* ---- where things stand, in page units: x, v, width ---- */
+const LAND = {
+  desktop:{ dir:'land/desktop', W:16, V:106, n:10, strip:10.6, dusk:93.2, B:[[4.7,13.4],[5,25],[8,36.6],[11,49.6],[10.9,62.4],[5.2,75],[2.5,86.6],[5.6,89.4],[8.7,86.4],[11.6,89.6],[14,86.2]],
+    at:{ intro:[1,3.2,14], p0:[9.4,11.4,5.4], p1:[10,23,5], p2:[1,42.4,7.6], p3:[1,47.4,4.9], p4:[1,60.8,5.1], shed:[9.8,72.8,5.2], town:[1,81.2,8], end:[1,95.8,14] },
+    people:[[8.6,76.6],[7.5,78],[5.4,78.5],[3.5,78.2],[2,77]] },
+  mobile:{ dir:'land/mobile', W:7, V:118, n:10, strip:11.8, dusk:108.8, B:[[3,13],[3.3,28],[3.5,43],[3.6,57.2],[3.5,71.4],[3.3,85.4],[1.5,99],[5.2,100.6],[1.8,103.4],[5.1,105.4],[1.9,108]],
+    at:{ intro:[.4,2.4,6.2], p0:[.55,16.3,5.9], p1:[.55,31.7,5.9], p2:[.55,46,5.9], p3:[.55,61.8,5.9], p4:[.55,75.2,5.9], shed:[.55,89.0,5.9], town:[.55,95.2,5.9], end:[.4,110.9,6.2] },
+    people:[[5.7,87],[4.8,87.8],[3.7,88.1],[2.6,87.9],[1.5,87.3]] } };
+
+$('#projects').innerHTML = PROJECTS.map((p, i) => `<button class="spot" data-spot="${i}" data-go="${i}" tabindex="-1" aria-hidden="true"></button><article class="on" data-at="p${i}" data-shade id="p${i}"><h3>${p.name}</h3><p>${p.line}</p><button class="go" data-go="${i}">Go inside</button></article>`).join('');
+$('#people').innerHTML = PEOPLE.map(([n, r], i) => `<p class="on tag" data-person="${i}" data-shade><b>${n}</b>${r}</p>`).join('');
+$('.crew').innerHTML = PEOPLE.map(([n, r]) => `<li><b>${n}</b>, ${r}</li>`).join('');
+$('#town').innerHTML = TOWN.map(([n, r], i) => `<p class="on tag" data-town="${i}" data-shade><b>${n}</b>${r}</p>`).join('');
+const put = (e, x, v, w, h) => { e.style.setProperty('--x', x); e.style.setProperty('--v', v); e.style.setProperty('--w', w); if (h) e.style.setProperty('--h', h); };
+$('#land').addEventListener('layout', ({ detail: L }) => {
+  const big = L.W === 16;
+  for (const e of document.querySelectorAll('[data-at]')) put(e, ...L.at[e.dataset.at]);
+  document.querySelectorAll('[data-spot]').forEach((e, i) => { const [x, v] = L.B[i], w = (big ? [4.4,6.6,10.4,6.6,6.6] : [4,5.4,6,5.2,5.2])[i], h = big ? 4.6 : 4; put(e, x - w/2, v - h*.62, w, h); });
+  document.querySelectorAll('[data-person]').forEach((e, i) => { const [x, v] = L.people[i], w = big ? 1.5 : 1.7; put(e, Math.max(.2, x - w/2), v + (big ? .28 : i % 2 ? .95 : .2), w); });
+  document.querySelectorAll('[data-town]').forEach((e, i) => { const [x, v] = L.B[6 + i], w = big ? 2.3 : 2.9; put(e, Math.min(L.W - w - .15, Math.max(.15, x - w/2)), v + (big ? 1.15 : .85), w); });
 });
-if (sky) document.fonts?.load(`650 100px ${FONT}`, NAME).then(() => sky.redrawBackdrop()); else document.documentElement.classList.add('no-gl');
-EmberSky.devPanel(sky);
 
-/* ---- scrolling sinks the camera into the mist ---- */
+/* ---- the sky, with the name standing behind the cloud ---- */
+function drawName(x, w, h) {
+  const pad = Math.max(w*.045, 18), tall = w/h < .95, size0 = 100; x.fillStyle = '#fff1d6'; x.textBaseline = 'alphabetic';
+  const set = px => { x.font = `700 ${px}px Rufina, Georgia, serif`; x.letterSpacing = `${-px*.012}px`; };
+  set(size0); const size = Math.min(100*(w - pad*2)/x.measureText('Dereal').width, h*(tall ? .3 : .475)); set(size);
+  x.fillText('Dereal', (w - x.measureText('Dereal').width)/2, h*(tall ? .315 : .44));
+}
+const ember = '#b8471a';
+const sky = window.EmberSky?.mount($('#sky'), { floor: ember, backdrop: drawName, still, startTime: +(q.get('t') || 0) });
+if (sky) document.fonts?.load('700 100px Rufina', 'Dereal').then(() => sky.redrawBackdrop()); else document.documentElement.classList.add('no-gl');
+window.EmberSky?.devPanel(sky);
 const sink = () => sky?.descend(scrollY / Math.max(1, $('.descent').offsetHeight - innerHeight));
 addEventListener('scroll', sink, { passive: true }); addEventListener('resize', sink); sink();
+
+let land = null; try { land = DerealLand.mount($('#land'), { data: LAND, floor: ember, still }); } catch (e) { console.warn(e); }
+if (!land) document.documentElement.classList.add('no-land');
+
+/* ---- going inside a project: its shade spreads until it is the whole screen ---- */
+const room = $('#room'); let from = null, now = 0;
+function fill(i) {
+  now = i; const p = PROJECTS[i], next = PROJECTS[(i + 1) % PROJECTS.length];
+  room.innerHTML = `<button class="close">Back outside</button><div class="room">
+    <h2 id="room-title">${p.name}</h2><p class="said">${p.line}</p>
+    <figure class="plate eye"><img src="img/${p.id}.jpg" alt="${p.alt}"><img class="drawn" src="img/${p.id}-drawn.webp" alt=""></figure>
+    <figure class="plate big"><img src="img/${p.id}-model.webp" alt="Model of the building seen from above" loading="lazy"><img class="drawn" src="img/${p.id}-plan.webp" alt="" loading="lazy"></figure>
+    <div class="side"><p>${p.more}</p><dl class="facts">${p.facts.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>
+    <figure class="plate tries"><img src="img/${p.id}-tries.webp" alt="A row of small study models, each an earlier attempt at the building" loading="lazy"><img class="drawn" src="img/${p.id}-tries-drawn.webp" alt="" loading="lazy"></figure>
+    <button class="next" data-next>${next.name}</button></div>`;
+  room.scrollTop = 0;
+}
+function enter(i) {
+  const [x, v] = land ? land.layout.B[i] : [0, 0]; from = document.activeElement; fill(i); land?.open(x, v); room.showModal(); document.body.classList.add('held'); requestAnimationFrame(() => room.classList.add('in'));
+}
+function leave() { room.classList.remove('in'); land?.close(); document.body.classList.remove('held'); setTimeout(() => { room.close(); from?.focus({ preventScroll: true }); }, 380); }
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) enter(+g.dataset.go); else if (e.target.closest('.close')) leave(); else if (e.target.closest('[data-next]')) { fill((now + 1) % PROJECTS.length); room.querySelector('.close').focus(); } });
+room.addEventListener('cancel', e => { e.preventDefault(); leave(); });
+/* the bird works in here too: photographs turn back into drawings under it */
+const over = e => { for (const f of room.querySelectorAll('.plate')) { const r = f.getBoundingClientRect(); f.style.setProperty('--mx', e.clientX - r.left + 'px'); f.style.setProperty('--my', e.clientY - r.top + 'px'); } };
+room.addEventListener('pointermove', over); room.addEventListener('pointerdown', over);
 }
 </script>
 </body>
