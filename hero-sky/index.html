@@ -39,11 +39,11 @@
       dome. That gives crisp, scalloped billows that overlap cleanly. Light
       is still volumetric: optical depth toward the sun with a multiple
       scattering approximation. Deep gaps fill with glowing haze, never black.
-   4. RESOLVE is temporal anti-aliasing. PRESENT is a 2D finishing layer:
-      sharp upscale, adaptive sharpen, warm contour lines, grain.
-   5. Moving the mouse stirs a light breeze that leans nearby billows.
+   4. RESOLVE is temporal anti-aliasing, PRESENT adds brushwork and grain.
+   5. WAKE: the cursor is a small bird flying through the cloud. It cuts a
+      channel in the actual surface, knocks a few loose puffs off, and the gap closes.
 
-   Usage: EmberSky.mount(containerEl, { seed, speed, quality, fps, crisp, paint, detail, nudge })
+   Usage: EmberSky.mount(containerEl, { seed, speed, quality, fps, paint, detail, wake })
    ====================================================================== */
 
 const BOX_MIN = [-1.75, -.72, -.5], BOX_MAX = [1.75, .62, .5];
@@ -123,8 +123,9 @@ precision highp sampler3D;
 uniform sampler3D uEnv, uNoise;
 uniform vec2 uRes, uJit;
 uniform float uTime, uZoom, uDetail;
-uniform vec4 uBreeze;        // xy cursor in cloud space, zw how far the air there is leaning
 uniform vec3 uSun, uMin, uMax;
+uniform sampler2D uWake; uniform float uWakeAmt;
+uniform vec4 uPuff[10]; uniform int uPuffs;     // loose puffs knocked off by the cursor: xyz, radius
 out vec4 o;
 ${COMMON}
 const mat3 R1 = mat3(.80,.36,-.48, -.60,.48,-.64, 0.,.80,.60);
@@ -142,11 +143,14 @@ float envSoft(vec3 p){
 
 vec4 gDome;      // dome heights of the last map() call, large to small
 float gBusy;     // how worked-up the surface is here
+vec2  gWake;     // cut and torn rim left by the cursor
+bool  gTouched = false;   // did the bird pass near this pixel? Everywhere else is left exactly alone
 
 /* envelope pushed out by nested domes: lobes on lobes on lobes */
-float map(vec3 p, int oct){
+float mapCloud(vec3 p, int oct){
   float e = env(p);
-  if(e > .090) return e - .072;                            // farther out than any billow can reach
+  float reach = gTouched ? .012 : 0.;
+  if(e > .090 + reach) return e - .072 - reach;                            // farther out than any billow can reach
   vec3 w = p - vec3(.0007, .0028, -.0015) * uTime;          // rising, and swelling toward us
   vec4 n = texture(uNoise, w*.42);
   w += (n.gba - .5) * .10;
@@ -154,18 +158,32 @@ float map(vec3 p, int oct){
   w.y *= 1.18;                                             // shells a little wider than tall
   gBusy = smoothstep(.36, .60, n.b);
   float amp = uDetail * mix(.45, 1.15, gBusy);
+  float torn = 0.; gWake = vec2(0.);
+  if(gTouched){
+    // ragged, not a clean tube: the cut follows the grain of the cloud
+    vec3 rag = texture(uNoise, w*2.1 + .2).gba - .5;
+    vec2 wk = texture(uWake, (p.xy + rag.xy*.085 - uMin.xy) / (uMax.xy - uMin.xy)).ga * uWakeAmt;
+    torn = max(wk.y - wk.x, 0.); gWake = vec2(wk.x, torn);
+    e += .016*torn;                                                // shave thin leftovers instead of leaving strips
+    amp = mix(amp, 1.7*uDetail, max(wk.x, wk.y)*.9);              // freshly torn cloud is busier
+  }
   const float K = 1. / ${CELLS}.;
   gDome = vec4(.5);
   gDome.x = texture(uNoise, w * (K/.150)).r;
   float d = e - .064 * (gDome.x - .45);
+  if(gTouched && gWake.x + torn > .004){
+    // whole billows get knocked out, their neighbours mostly stay: patchy, never a clean tube
+    float grain = smoothstep(.34, .60, texture(uNoise, w*1.9 + .4).g);
+    d += gWake.x * (.012 + .040*grain);
+  }
   if(oct < 2) return d;
-  if(d > .052) return d - .014;                            // nothing finer grows this far out
+  if(d > (gTouched ? .062 : .052)) return d - (gTouched ? .020 : .014);                            // nothing finer grows this far out
   amp *= 1. - smoothstep(.020, .046, d);                   // small lobes only grow on big ones: no loose specks
   w = R1*w;
   gDome.y = texture(uNoise, w * (K/.066) + .31).r;
-  d -= .036 * amp * (gDome.y - .45);
+  d -= (.036 * amp + .012*torn) * (gDome.y - .45);
   if(oct < 3) return d;
-  if(d > .024) return d - .013;
+  if(d > (gTouched ? .030 : .024)) return d - (gTouched ? .017 : .013);
   w = R1*w;
   gDome.z = texture(uNoise, w * (K/.030) + .67).r;
   d -= .0150 * amp * (gDome.z - .45);
@@ -175,6 +193,25 @@ float map(vec3 p, int oct){
   gDome.w = texture(uNoise, w * (K/.0135) + .13).r;
   d -= .0054 * amp * (gDome.w - .45);
   return d;
+}
+
+bool gNear = false;      // is any loose puff close to this pixel?
+float map(vec3 p, int oct){
+  float d = mapCloud(p, oct);
+  if(!gNear) return d;
+  float a = 1e3;
+  for(int i=0;i<uPuffs;i++){
+    vec4 b = uPuff[i];
+    float s = length(p - b.xyz) - b.w;
+    if(s < b.w*1.3){                                                     // each puff is a tiny cauliflower too
+      vec3 w = (p - b.xyz) / b.w;
+      s -= b.w*(1. - smoothstep(.3, 1.3, s/b.w))
+         * (.95*(texture(uNoise, w*.115 + float(i)*.37).r - .55) + .38*(texture(uNoise, w.yzx*.27 + float(i)*.21).r - .5));
+    }
+    a = min(a, s);
+  }
+  float h = max(.016 - abs(d - a), 0.) / .016;                       // still sticky where it left the cloud
+  return min(d, a) - h*h*.0040;
 }
 
 vec3 normalAt(vec3 p, float h, int oct){
@@ -225,32 +262,37 @@ float sunlight(vec3 p, vec3 L){
 void main(){
   vec2 p = (gl_FragCoord.xy + uJit - .5*uRes) / uRes.y;
   vec2 q = p / uZoom + vec2(0., (1. - uZoom) * .42);
-  // cursor breeze: billows near the pointer lean with it, fading out smoothly
-  vec2 bd = q - uBreeze.xy;
-  q -= uBreeze.zw * exp(-dot(bd,bd) / .075);
   float px = 1. / (uRes.y * uZoom);
   vec3 sky = skyCol(p);
 
   vec3 L = normalize(uSun), rd = vec3(0.,0.,1.);
   float t = 0., tMax = uMax.z - uMin.z, near = 1e3, tNear = 0.;
   bool hit = false;
-  for(int i=0;i<110;i++){
+  for(int i=0;i<uPuffs;i++) if(length(q - uPuff[i].xy) < uPuff[i].w*1.5 + .02) gNear = true;
+  if(uWakeAmt > 0.){
+    vec2 wuv = (q - uMin.xy)/(uMax.xy - uMin.xy), r = .045/(uMax.xy - uMin.xy); float m = 0.;
+    for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec4 w = texture(uWake, wuv + r*vec2(i,j)); m = max(m, max(w.g, w.a)); }
+    gTouched = m > .004;
+  }
+  float slope = gTouched ? .40 : .72;   // walls of the cut are steep
+  if(gNear) slope = min(slope, .42);
+  for(int i=0;i<(gTouched || gNear ? 130 : 110);i++){
     float d = map(vec3(q, uMin.z + t), 4);
     if(d < near){ near = d; tNear = t; }
     if(d < px*.6){ hit = true; break; }
-    t += max(d * .72, px*.7);
+    t += max(d * slope, px*.7);
     if(t > tMax) break;
   }
   // soft skin: rays that just graze the cloud pick up a thin translucent edge
-  float skin = px*1.4 + .0016;
+  float skin = px*1.4 + .0016 + .006*clamp(gWake.x + gWake.y, 0., 1.);   // torn edges are wispy
   float A = hit ? 1. : 1. - smoothstep(0., skin, near);
-  if(A <= 0.){ o = vec4(sky, 0.); return; }
+  if(A <= 0.){ o = vec4(sky, 1.); return; }
 
   vec3 P = vec3(q, uMin.z + (hit ? t : tNear));
   vec3 n  = normalAt(P, max(px*.9, .0011), 4);
   vec3 nb = normalAt(P, .016, 2);
   map(P, 4);
-  vec4 dm = gDome; float busy = gBusy;
+  vec4 dm = gDome; float busy = gBusy; vec2 wake = gWake;
 
   float sun = sunlight(P + nb*.006, L);
   float wrapB = clamp(dot(nb, L)*.55 + .45, 0., 1.);
@@ -262,7 +304,7 @@ void main(){
   float open = .45*o1 + .55*o2;
   // light bounces around inside a gap, so it glows instead of going dark
   float gap = smoothstep(.75, .10, open);
-  sun = mix(sun, max(sun, .52), gap);
+  sun = mix(sun, max(sun, .52), max(gap, wake.x));
 
   // creases between billows, drawn as thin warm lines
   vec3 cr = 1. - smoothstep(vec3(.10,.12,.12), vec3(.50,.52,.55), dm.yzw);
@@ -271,7 +313,7 @@ void main(){
   float hgt = smoothstep(-.52, .40, q.y);
   // tops are crisp and scalloped, undersides and gaps dissolve into smooth mist
   float patchy = fbm2(q*3.1 + vec2(uTime*.004, 3.));
-  float mist = clamp(smoothstep(.22, -.42, nb.y + (patchy - .47)*.9)*.85 + gap*.6 + smoothstep(-.05,.30,P.z)*.3, 0., .92);
+  float mist = clamp(smoothstep(.22, -.42, nb.y + (patchy - .47)*.9)*.85 + gap*.6 + smoothstep(-.05,.30,P.z)*.3 + wake.x*.22, 0., .92);
   crease *= 1. - mist;
   float v = .14 + .16*hgt
           + sun * (.20*wrapB + .34*mix(wrapF, wrapB*.92, mist)) * mix(.60, 1.08, hgt)
@@ -293,7 +335,30 @@ void main(){
   cc = mix(cc, vec3(.84,.37,.14), clamp(lowH, 0., .7));
   cc *= mix(vec3(1.), vec3(.86,.66,.58), smoothstep(-.30, -.58, q.y));   // ember settles at the bottom
 
-  o = vec4(mix(sky, cc, A), A * (1. - .8*mist) * (1. - .7*clamp(lowH, 0., 1.)));
+  o = vec4(mix(sky, cc, A), 1.);
+}`;
+
+/* ---------- the wake left by the cursor, a small 2D field in cloud space ----------
+   R cut (target)  G cut (shown)  B rim (target)  A rim (shown) */
+const WAKE_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uPrev; uniform vec2 uDim; uniform vec4 uSeg; uniform float uHit, uDt;
+out vec4 o;
+void main(){
+  vec2 uv = gl_FragCoord.xy / uDim, ts = 1. / uDim;
+  vec4 c = texture(uPrev, uv);
+  vec4 b = .25*(texture(uPrev, uv + ts*vec2(1,0)) + texture(uPrev, uv - ts*vec2(1,0))
+              + texture(uPrev, uv + ts*vec2(0,1)) + texture(uPrev, uv - ts*vec2(0,1)));
+  c = mix(c, b, min(.9, uDt*2.2));                                  // edges soften as it heals
+  c.rb = max(c.rb * exp(-uDt*vec2(.55,.75)) - uDt*.03, 0.);         // and the gap slowly closes
+  vec2 p = mix(vec2(${BOX_MIN[0].toFixed(2)}, ${BOX_MIN[1].toFixed(2)}), vec2(${BOX_MAX[0].toFixed(2)}, ${BOX_MAX[1].toFixed(2)}), uv);
+  vec2 ab = uSeg.zw - uSeg.xy, ap = p - uSeg.xy;
+  float d = length(ap - ab*clamp(dot(ap,ab)/max(dot(ab,ab),1e-8), 0., 1.));
+  c.r = max(c.r, uHit * smoothstep(.031, .006, d));
+  c.b = max(c.b, uHit * smoothstep(.066, .026, d));
+  c.g += (c.r - c.g) * (1. - exp(-uDt*(c.r > c.g ? 16. : 5.)));
+  c.a += (c.b - c.a) * (1. - exp(-uDt*(c.b > c.a ? 7. : 4.)));      // the rim billows up a moment later
+  o = c;
 }`;
 
 /* ---------- temporal anti-aliasing with neighbourhood clamp ---------- */
@@ -303,74 +368,37 @@ uniform sampler2D uCur, uHist; uniform float uBlend;
 out vec4 o;
 void main(){
   ivec2 c = ivec2(gl_FragCoord.xy), m = textureSize(uCur,0) - 1;
-  vec4 cur = texelFetch(uCur, c, 0), lo = cur, hi = cur;
+  vec3 cur = texelFetch(uCur, c, 0).rgb, lo = cur, hi = cur;
   for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
-    vec4 s = texelFetch(uCur, clamp(c + ivec2(x,y), ivec2(0), m), 0);
+    vec3 s = texelFetch(uCur, clamp(c + ivec2(x,y), ivec2(0), m), 0).rgb;
     lo = min(lo, s); hi = max(hi, s);
   }
-  o = mix(clamp(texelFetch(uHist, c, 0), lo, hi), cur, uBlend);
+  o = vec4(mix(clamp(texelFetch(uHist, c, 0).rgb, lo, hi), cur, uBlend), 1.);
 }`;
 
-/* ---------- present: the 2D finishing layer ----------
-   sharp upscale -> contrast-adaptive sharpen -> warm contour lines -> grain.
-   Alpha carries "how crisp should this be": 1 on sunlit billows, low in mist and sky. */
+/* ---------- present: brushwork (Kuwahara), sharpen, grain ---------- */
 const PRESENT_FS = `#version 300 es
 precision highp float;
-uniform sampler2D uImg; uniform vec2 uSrc, uDst; uniform float uPaint, uCrisp;
+uniform sampler2D uImg; uniform vec2 uSrc, uDst; uniform float uPaint;
 out vec4 o;
 ${COMMON}
-float lum(vec3 c){ return dot(c, vec3(.30,.55,.15)); }
-/* Catmull-Rom upscale in 5 taps: keeps edges that plain stretching would blur */
-vec4 sharpTex(vec2 uv){
-  vec2 p = uv*uSrc, c = floor(p - .5) + .5, f = p - c;
-  vec2 w0 = f*(-.5 + f*(1. - .5*f)), w1 = 1. + f*f*(-2.5 + 1.5*f), w2 = f*(.5 + f*(2. - 1.5*f)), w3 = f*f*(-.5 + .5*f);
-  vec2 w12 = w1 + w2, t0 = (c - 1.)/uSrc, t3 = (c + 2.)/uSrc, t12 = (c + w2/w12)/uSrc;
-  vec4 r = texture(uImg, vec2(t12.x, t0.y))*w12.x*w0.y + texture(uImg, vec2(t0.x, t12.y))*w0.x*w12.y
-         + texture(uImg, t12)*w12.x*w12.y + texture(uImg, vec2(t3.x, t12.y))*w3.x*w12.y
-         + texture(uImg, vec2(t12.x, t3.y))*w12.x*w3.y;
-  return r / (w12.x*w0.y + w0.x*w12.y + w12.x*w12.y + w3.x*w12.y + w12.x*w3.y);
-}
 void main(){
   vec2 uv = gl_FragCoord.xy / uDst, ts = 1. / uSrc;
-  vec4 mid = sharpTex(uv);
-  vec3 col = mid.rgb;
-  float k = uCrisp * clamp(mid.a, 0., 1.);
-
-  // contrast-adaptive sharpen: strong on soft texture, gentle on hard edges, so no halos
-  vec3 n = texture(uImg, uv + ts*vec2(0,1)).rgb, s = texture(uImg, uv - ts*vec2(0,1)).rgb;
-  vec3 e = texture(uImg, uv + ts*vec2(1,0)).rgb, w = texture(uImg, uv - ts*vec2(1,0)).rgb;
-  vec3 lo = min(col, min(min(n,s), min(e,w))), hi = max(col, max(max(n,s), max(e,w)));
-  vec3 amt = sqrt(clamp(min(lo, 1.02 - hi) / max(hi, .001), 0., 1.));
-  vec3 ws = -amt * .19 * clamp(k + .15*uCrisp, 0., 1.05);
-  vec3 sh = (col + ws*(n + s + e + w)) / (1. + 4.*ws);
-  vec3 pad = (hi - lo) * .18;
-  col = clamp(sh, lo - pad, hi + pad);
-
-  // contour lines: a crease is darker than the ring around it. Ink it in warm ember.
-  if(k > .01){
-    float ring = 0., rad = clamp(max(uSrc.x, uSrc.y) / 500., 1.3, 3.2);   // same line weight at any size
-    for(int i=0;i<8;i++){
-      float a = float(i)*.7854 + .39;
-      ring += lum(texture(uImg, uv + ts*vec2(cos(a), sin(a))*rad).rgb);
+  vec3 base = texture(uImg, uv).rgb, best = base; float bestV = 1e9;
+  for(int s=0;s<4;s++){
+    vec2 dir = vec2(s&1, s>>1) * 2. - 1.;
+    vec3 m = vec3(0), m2 = vec3(0);
+    for(int j=0;j<3;j++) for(int i=0;i<3;i++){
+      vec3 c = texture(uImg, uv + dir * vec2(i,j) * ts).rgb;
+      m += c; m2 += c*c;
     }
-    float line = ring*.125 - lum((n + s + e + w)*.125 + mid.rgb*.5);
-    float ink = smoothstep(.010, .070, line) * k;
-    col *= mix(vec3(1.), vec3(.93,.79,.62), ink*.85);
-    col += vec3(1.,.93,.78) * smoothstep(.006, .06, -line) * k * .055;   // and lift the crest beside it
+    m /= 9.; m2 = m2/9. - m*m;
+    float v = m2.r + m2.g + m2.b;
+    if(v < bestV){ bestV = v; best = m; }
   }
-
-  if(uPaint > .01){       // optional oil-paint (Kuwahara) smoothing
-    vec3 best = col; float bestV = 1e9;
-    for(int q=0;q<4;q++){
-      vec2 dir = vec2(q&1, q>>1) * 2. - 1.;
-      vec3 m = vec3(0), m2 = vec3(0);
-      for(int j=0;j<3;j++) for(int i=0;i<3;i++){ vec3 c = texture(uImg, uv + dir*vec2(i,j)*ts).rgb; m += c; m2 += c*c; }
-      m /= 9.; m2 = m2/9. - m*m;
-      float v = m2.r + m2.g + m2.b;
-      if(v < bestV){ bestV = v; best = m; }
-    }
-    col = mix(col, best, uPaint);
-  }
+  vec3 blur = .25*(texture(uImg, uv+ts*vec2(1,0)).rgb + texture(uImg, uv-ts*vec2(1,0)).rgb
+                 + texture(uImg, uv+ts*vec2(0,1)).rgb + texture(uImg, uv-ts*vec2(0,1)).rgb);
+  vec3 col = mix(base + (base - blur)*.45, best, uPaint);
   col *= 1. + (hash12(floor(gl_FragCoord.xy*.7)) - .5) * .025;
   col += (hash12(gl_FragCoord.xy + 1.7) - .5) / 255.;
   o = vec4(col, 1.);
@@ -419,7 +447,7 @@ function compose(seed){
 
 const EmberSky = {
   mount(host, opts = {}) {
-    const o = Object.assign({ seed: 7, speed: 1, quality: 1, fps: 30, paint: 0, crisp: .5, detail: 1, nudge: 1, still: false, startTime: 0 }, opts);
+    const o = Object.assign({ seed: 7, speed: 1, quality: 1, fps: 30, paint: .35, detail: 1, wake: 1, still: false, startTime: 0 }, opts);
     const canvas = host.querySelector('canvas') || host.appendChild(document.createElement('canvas'));
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) return null; // the CSS gradient on the host remains as the fallback
@@ -434,7 +462,7 @@ const EmberSky = {
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
       return { p, u: new Proxy({}, { get: (m, n) => m[n] ?? (m[n] = gl.getUniformLocation(p, n)) }) };
     };
-    const P = { noise: mk(NOISE_FS), bake: mk(BAKE_FS), cloud: mk(CLOUD_FS), resolve: mk(RESOLVE_FS), present: mk(PRESENT_FS) };
+    const P = { noise: mk(NOISE_FS), bake: mk(BAKE_FS), cloud: mk(CLOUD_FS), wake: mk(WAKE_FS), resolve: mk(RESOLVE_FS), present: mk(PRESENT_FS) };
 
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
@@ -465,8 +493,9 @@ const EmberSky = {
     const envTex = half ? tex3(SDF_DIM, gl.R16F, gl.RED, gl.HALF_FLOAT, gl.CLAMP_TO_EDGE)
                         : tex3(SDF_DIM, gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.CLAMP_TO_EDGE);
     const blobTex = gl.createTexture();
+    let blobs = [];
     const bake = (seed) => {
-      const B = compose(seed);
+      const B = blobs = compose(seed);
       gl.useProgram(P.bake.p); const u = P.bake.u;
       bind(0, gl.TEXTURE_2D, blobTex, u.uBlobs);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, B.length, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array(B.flat()));
@@ -479,9 +508,9 @@ const EmberSky = {
 
     // targets: [current frame, resolved, history]
     let tgt = [], W = 0, H = 0, scale = o.quality, frameNo = 0;
-    const target = () => {
+    const target = (w = W, h = H) => {
       const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texImage2D(gl.TEXTURE_2D, 0, half ? gl.RGBA16F : gl.RGBA8, W, H, 0, gl.RGBA, half ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+      gl.texImage2D(gl.TEXTURE_2D, 0, half ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, half ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       return t;
@@ -494,42 +523,75 @@ const EmberSky = {
       const w = Math.max(1, Math.round(cw * k)), h = Math.max(1, Math.round(ch * k));
       if (w !== W || h !== H) { tgt.forEach(t => gl.deleteTexture(t)); W = w; H = h; tgt = [target(), target(), target()]; frameNo = 0; }
     };
-    const into = (tex) => {
+    const into = (tex, w = W, h = H) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      gl.viewport(0, 0, W, H);
+      gl.viewport(0, 0, w, h);
     };
     const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let running = true, onScreen = true, last = 0, acc = 0, n = 0;
+    let running = true, onScreen = true, last = 0, seen = 0, times = [], wait = 5000, retry = 0;
     const t0 = performance.now();
 
     const zoomFor = (aspect) => Math.min(1, Math.max(.68, aspect / 1.45));
 
-    /* Cursor breeze. The pointer's speed pushes the air; the push eases in,
-       then drifts back slowly with no bounce. Mouse and pen only, so touch
-       scrolling never disturbs the sky. */
-    const br = { x: 0, y: 0, px: 0, py: 0, tx: 0, ty: 0, vx: 0, vy: 0, seen: false };
+    /* The cursor as a bird. It chases the pointer with a little inertia, so its
+       path curves, and only cuts while it is actually flying. Mouse and pen only:
+       touch scrolling never disturbs the sky. */
+    const WK = [768, 300], WAKE_LIFE = 9;
+    const wakeTex = [target(...WK), target(...WK)];
+    for (const t of wakeTex) { into(t, ...WK); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    const bird = { in: false, x: 0, y: 0, tx: 0, ty: 0, life: 0 };
     const onMove = (e) => {
       if (e.pointerType === 'touch') return;
       const b = host.getBoundingClientRect(), z = zoomFor(b.width / b.height);
-      const x = (e.clientX - b.left - b.width/2) / b.height / z;
-      const y = (b.height/2 - e.clientY + b.top) / b.height / z + (1 - z) * .42;
-      if (!br.seen) { br.seen = true; br.x = br.tx = x; br.y = br.ty = y; return; }
-      br.vx += x - br.tx; br.vy += y - br.ty;      // distance travelled since the last frame
-      br.tx = x; br.ty = y;
+      bird.tx = (e.clientX - b.left - b.width/2) / b.height / z;
+      bird.ty = (b.height/2 - e.clientY + b.top) / b.height / z + (1 - z) * .42;
+      if (!bird.in) { bird.in = true; bird.x = bird.tx; bird.y = bird.ty; }
     };
-    const blow = (dt) => {
+    const onLeave = () => { bird.in = false; };
+    // depth of the cloud's front face here, or null over open sky
+    const frontAt = (x, y) => {
+      let z = null;
+      for (const [bx, by, bz, br] of blobs) { const k = br*br - (x-bx)**2 - (y-by)**2; if (k > 0) { const f = bz - Math.sqrt(k); if (z === null || f < z) z = f; } }
+      return z;
+    };
+    let puffs = [], travelled = 0;
+    const throwPuffs = (dt, dx, dy, speed) => {
+      for (const p of puffs) {
+        p.age += dt; const drag = Math.exp(-dt * 2.1);
+        p.vx *= drag; p.vy = p.vy*drag + dt*.006; p.vz *= drag;
+        p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt;
+      }
+      puffs = puffs.filter(p => p.age < p.life);
+      const len = Math.hypot(dx, dy), z = len > 0 ? frontAt(bird.x, bird.y) : null;
+      if (z === null || speed < .25 || !o.wake) { travelled = 0; return; }
+      travelled += len;
+      while (travelled > .075) {
+        travelled -= .075;
+        if (puffs.length >= 8) break;
+        const R = () => Math.random() - .5, go = Math.min(speed, 1.6) * .22, u = Math.random();
+        puffs.push({ x: bird.x - dx*u + R()*.03, y: bird.y - dy*u + R()*.03, z: z - .022,
+          vx: dx/len*go + R()*.16, vy: dy/len*go + R()*.16 + .03, vz: -.05 - Math.random()*.06,
+          r: .009 + Math.random()**2*.020, age: 0, life: 1.3 + Math.random()*1.3 });
+      }
+    };
+    const fly = (dt) => {
       dt = Math.min(dt, .1);
-      const MAX = .026;                            // about 2.6% of the hero's height at most
-      let wx = br.vx / dt * .035, wy = br.vy / dt * .035; br.vx = br.vy = 0;
-      const l = Math.hypot(wx, wy), s = l > 0 ? MAX * Math.tanh(l / MAX) / l : 0;
-      wx *= s; wy *= s;
-      const rate = Math.hypot(wx, wy) > Math.hypot(br.px, br.py) ? 3.5 : .9;   // quick to lean, slow to settle
-      const a = 1 - Math.exp(-dt * rate), f = 1 - Math.exp(-dt * 4);
-      br.px += (wx - br.px) * a; br.py += (wy - br.py) * a;
-      br.x += (br.tx - br.x) * f; br.y += (br.ty - br.y) * f;
+      const x = bird.x, y = bird.y, f = 1 - Math.exp(-dt * 13);
+      if (bird.in) { bird.x += (bird.tx - x) * f; bird.y += (bird.ty - y) * f; }
+      const speed = Math.hypot(bird.x - x, bird.y - y) / dt;
+      const hit = Math.min(1, Math.max(0, (speed - .04) / .35));    // drifting slowly barely marks it
+      throwPuffs(dt, bird.x - x, bird.y - y, speed);
+      if (hit > 0) bird.life = WAKE_LIFE; else bird.life = Math.max(0, bird.life - dt);
+      if (!bird.life) return;
+      const u = P.wake.u;
+      gl.useProgram(P.wake.p); into(wakeTex[1], ...WK);
+      bind(0, gl.TEXTURE_2D, wakeTex[0], u.uPrev);
+      gl.uniform2f(u.uDim, ...WK); gl.uniform4f(u.uSeg, x, y, bird.x, bird.y);
+      gl.uniform1f(u.uHit, hit); gl.uniform1f(u.uDt, dt); draw();
+      wakeTex.reverse();
     };
 
     function frame(ms) {
@@ -543,7 +605,10 @@ const EmberSky = {
       gl.uniform2f(u.uJit, halton(j, 2) - .5, halton(j, 3) - .5);
       gl.uniform1f(u.uTime, t);
       gl.uniform1f(u.uZoom, zoomFor(aspect));
-      gl.uniform4f(u.uBreeze, br.x, br.y, br.px * o.nudge, br.py * o.nudge);
+      bind(2, gl.TEXTURE_2D, wakeTex[0], u.uWake);
+      gl.uniform1f(u.uWakeAmt, bird.life > 0 ? o.wake : 0);
+      gl.uniform1i(u.uPuffs, puffs.length);
+      if (puffs.length) gl.uniform4fv(u['uPuff[0]'], new Float32Array(puffs.flatMap(p => [p.x, p.y, p.z, p.r * Math.min(1, p.age*9) * Math.pow(Math.max(0, 1 - p.age/p.life), .6)])));
       gl.uniform1f(u.uDetail, o.detail);
       gl.uniform3f(u.uSun, -.66 + .03*Math.sin(t*.03), .58, -.48);
       gl.uniform3fv(u.uMin, BOX_MIN); gl.uniform3fv(u.uMax, BOX_MAX);
@@ -557,22 +622,28 @@ const EmberSky = {
       gl.viewport(0, 0, canvas.width, canvas.height);
       bind(0, gl.TEXTURE_2D, tgt[1], u.uImg);
       gl.uniform2f(u.uSrc, W, H); gl.uniform2f(u.uDst, canvas.width, canvas.height);
-      gl.uniform1f(u.uPaint, o.paint); gl.uniform1f(u.uCrisp, o.crisp); draw();
+      gl.uniform1f(u.uPaint, o.paint); draw();
       [tgt[1], tgt[2]] = [tgt[2], tgt[1]]; frameNo++;
     }
 
     function loop(now) {
       if (!running) return;
       requestAnimationFrame(loop);
+      if (!tgt.length) return;                     // not sized yet
       if (!onScreen || document.hidden) { last = now; return; }
       if (now - last < 1000 / o.fps - 2) return;
       const dt = now - last; last = now;
-      if (dt < 400) { acc += dt; n++; }
-      if (n === 12) { // adaptive resolution keeps the frame budget
-        const avg = acc / n, goal = 1000 / o.fps; n = 0; acc = 0;
-        if (avg > goal * 1.25 && scale > .4) { scale = Math.max(.4, scale * Math.max(.6, Math.sqrt(goal / avg))); resize(); }
+      // Adaptive resolution. Loading hitches don't count: the first frames are
+      // skipped and the median is used. If it had to drop, it tries again later.
+      if (++seen > 20 && dt < 400) times.push(dt);
+      if (times.length === 24) {
+        const mid = times.sort((a, b) => a - b)[12], goal = 1000 / o.fps; times = [];
+        if (mid > goal * 1.3 && scale > .4) {
+          scale = Math.max(.4, scale * Math.max(.7, Math.sqrt(goal / mid))); resize();
+          wait = Math.min(wait * 2, 240000); retry = now + wait;
+        } else if (scale < o.quality && now > retry) { scale = Math.min(o.quality, scale * 1.15); retry = now + 4000; resize(); }
       }
-      blow(dt / 1000);
+      fly(dt / 1000);
       frame(now - t0);
     }
     const settle = (ms) => { for (let i = 0; i < 8; i++) frame(ms); };
@@ -582,15 +653,19 @@ const EmberSky = {
     const refresh = () => still ? settle(now()) : frame(now());
     const ro = new ResizeObserver(() => { resize(); refresh(); }); ro.observe(host);
     const io = new IntersectionObserver(e => { onScreen = e[0].isIntersecting; }); io.observe(host);
-    if (!still) { addEventListener('pointermove', onMove, { passive: true }); requestAnimationFrame(loop); }
+    if (!still) {
+      addEventListener('pointermove', onMove, { passive: true });
+      document.documentElement.addEventListener('pointerleave', onLeave);
+      requestAnimationFrame(loop);
+    }
 
     return {
       set(k, val) { o[k] = val; if (k === 'seed') bake(val); if (k === 'quality') { scale = val; resize(); } frameNo = 0; refresh(); },
       get options() { return { ...o }; },
       get resolution() { return [W, H]; },
-      get breeze() { return [br.x, br.y, br.px, br.py]; },
       renderAt(seconds) { frameNo = 0; settle(seconds * 1000 / o.speed); },
-      destroy() { running = false; io.disconnect(); ro.disconnect(); removeEventListener('pointermove', onMove); }
+      destroy() { running = false; io.disconnect(); ro.disconnect();
+        removeEventListener('pointermove', onMove); document.documentElement.removeEventListener('pointerleave', onLeave); }
     };
   }
 };
@@ -610,7 +685,7 @@ window.sky = sky;
 function devPanel() {
   const el = document.getElementById('dev');
   if (location.hash !== '#dev' || !sky) { el.hidden = true; return; }
-  const ctl = [['speed', 0, 6, .1], ['crisp', 0, 1.6, .05], ['paint', 0, 1, .05], ['nudge', 0, 3, .1], ['detail', 0, 1.6, .05], ['quality', .4, 1, .05]];
+  const ctl = [['speed', 0, 6, .1], ['paint', 0, 1, .05], ['wake', 0, 1.5, .05], ['detail', 0, 1.6, .05], ['quality', .4, 1, .05]];
   el.innerHTML = ctl.map(([k, a, b, s]) =>
     `<label for="d-${k}">${k}<input id="d-${k}" type="range" min="${a}" max="${b}" step="${s}" value="${sky.options[k]}"><span>${sky.options[k]}</span></label>`).join('')
     + `<button id="d-seed" type="button">New composition (seed ${sky.options.seed})</button>`;
